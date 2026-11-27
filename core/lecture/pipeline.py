@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
@@ -16,6 +17,7 @@ from core.lecture.tts_client import HttpSynthesizer, Synthesizer
 from core.lecture.video import Segment, assemble_video
 
 log = logging.getLogger("ppt-academizer.lecture")
+_RENDER_LOCK = threading.Lock()
 
 
 class RenderRejected(Exception):
@@ -95,18 +97,29 @@ def prepare_job(store: JobStore, job_id: str, deps: LectureDeps) -> None:
         _fail(store, job, "convert_failed", "lecture prepare crashed (job %s)" % job_id)
 
 
-def render_job(store: JobStore, job_id: str, scripts: List[str], deps: LectureDeps) -> None:
-    job = store.get(job_id)
-    if job is None or job.status != "scripts_ready":
-        raise RenderRejected("not_ready")
-    if len(scripts) != len(job.slides):
-        raise RenderRejected("count_mismatch")
-    try:
+def start_render(store: JobStore, job_id: str, scripts: List[str]) -> None:
+    """Validate and atomically claim a job for rendering (raises RenderRejected)."""
+    with _RENDER_LOCK:
+        job = store.get(job_id)
+        if job is None or job.status != "scripts_ready":
+            raise RenderRejected("not_ready")
+        if len(scripts) != len(job.slides):
+            raise RenderRejected("count_mismatch")
         for slide, script in zip(job.slides, scripts):
             slide["script"] = script
         job.status = "rendering"
         job.progress = 0.0
         store.save(job)
+
+
+def render_job(store: JobStore, job_id: str, scripts: List[str], deps: LectureDeps,
+               claimed: bool = False) -> None:
+    if not claimed:
+        start_render(store, job_id, scripts)
+    job = store.get(job_id)
+    if job is None:
+        return
+    try:
         total = len(scripts)
         audio_dir = job.dir / "audio"
         audio_dir.mkdir(exist_ok=True)

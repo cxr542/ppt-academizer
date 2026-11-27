@@ -8,10 +8,16 @@ import re
 import shutil
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
 
+try:
+    from typing import Literal
+except ImportError:  # pragma: no cover
+    from typing_extensions import Literal
+
+JobStatus = Literal["queued", "preparing", "scripts_ready", "rendering", "done", "failed"]
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _ACTIVE = ("queued", "preparing", "rendering")
 
@@ -19,12 +25,12 @@ _ACTIVE = ("queued", "preparing", "rendering")
 @dataclass
 class Job:
     id: str
-    status: str
+    status: JobStatus
     progress: float
     slides: List[dict]
     error_code: Optional[str]
     created_at: float
-    dir: Path = field(default_factory=Path)
+    dir: Path
 
     def to_public(self) -> dict:
         return {
@@ -82,9 +88,24 @@ class JobStore:
 
     def purge_expired(self, now: float) -> int:
         n = 0
-        for job in list(self._all()):
-            if job.created_at + self.ttl_seconds < now:
-                shutil.rmtree(job.dir, ignore_errors=True)
+        for d in list(self.root.iterdir()):
+            if not d.is_dir():
+                continue
+            job = self.get(d.name)
+            if job is not None:
+                created = job.created_at
+                for tmp in d.glob("job.json.*.tmp"):
+                    try:
+                        tmp.unlink()
+                    except OSError:
+                        pass
+            else:
+                try:
+                    created = d.stat().st_mtime
+                except OSError:
+                    continue
+            if created + self.ttl_seconds < now:
+                shutil.rmtree(d, ignore_errors=True)
                 n += 1
         return n
 

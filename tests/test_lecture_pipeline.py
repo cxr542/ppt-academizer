@@ -7,7 +7,7 @@ from urllib.error import URLError
 import pytest
 
 from core.lecture.jobs import JobStore
-from core.lecture.pipeline import LectureDeps, RenderRejected, prepare_job, render_job
+from core.lecture.pipeline import LectureDeps, RenderRejected, prepare_job, render_job, start_render
 from core.lecture.slides import SlideText
 
 
@@ -171,3 +171,30 @@ def test_fail_interrupted_after_restart(tmp_path):
     assert store2.fail_interrupted() == 1
     assert store2.get(job.id).status == "failed" and store2.get(job.id).error_code == "interrupted"
     assert store2.get(done.id).status == "done"
+
+
+def test_start_render_claims_once(tmp_path):
+    store, jid = new_job(tmp_path)
+    deps = make_deps(tmp_path)
+    prepare_job(store, jid, deps)
+    start_render(store, jid, ["a", "b", "c"])
+    assert store.get(jid).status == "rendering"
+    with pytest.raises(RenderRejected) as e:
+        start_render(store, jid, ["a", "b", "c"])
+    assert e.value.code == "not_ready"
+    render_job(store, jid, ["a", "b", "c"], deps, claimed=True)
+    job = store.get(jid)
+    assert job.status == "done" and (job.dir / "lecture.mp4").exists()
+
+
+def test_purge_removes_orphans_and_tmp_files(tmp_path):
+    import os
+    store = JobStore(tmp_path, ttl_seconds=100)
+    orphan = tmp_path / ("a" * 32)
+    orphan.mkdir()
+    os.utime(str(orphan), (1000.0, 1000.0))
+    job = store.create(b"x")
+    (job.dir / "job.json.abcd1234.tmp").write_text("{")
+    assert store.purge_expired(time.time()) == 1
+    assert not orphan.exists() and job.dir.exists()
+    assert not list(job.dir.glob("job.json.*.tmp"))
