@@ -148,3 +148,22 @@ schtasks /run /tn "okestro-wsl-boot"
 - 특정 파일만 변환에 실패하는 품질 문제
 - Gemini 키 한도 초과(키 발급처에서 사용량·예산 알림을 따로 설정)
 - WSL 디스크 부족(`/health`는 200이지만 변환이 실패할 수 있음) — 주기적으로 `docker system df`로 확인
+
+## 9. 강의영상(아카데미 스튜디오)
+
+강의영상 기능은 같은 compose 안의 `ollama`(대본 생성)와 `tts`(음성 합성) 서비스를 쓴다. 둘 다 NVIDIA GPU가 필요하고 바깥 포트는 열지 않는다(api 컨테이너만 접근).
+
+- **갱신은 `okestro` 계정의 예약 작업 방식으로 한다.** SSH `user` 계정에서 `wsl -d docker-host`를 실행하지 않는다. 옛 롤백 배포판이 켜져 8765 포트가 충돌한다(6절·8절 참고).
+- **GPU는 `runtime: nvidia`로 붙인다.** 서버의 Docker 설정은 재시작 없이 HUP reload만 했기 때문에, Docker를 재시작하기 전에는 `--gpus`나 device 요청 방식이 동작하지 않는다.
+- **처음 한 번 모델을 받는다.** 모델은 `./ollama` 폴더에 저장되며(git 제외) 다시 받을 필요가 없다.
+```bash
+docker compose up -d --build
+docker compose exec ollama ollama pull gemma4:e4b
+```
+- **`.env`의 `STUDIO_TOKEN_SECRET`은 TMS Vercel 환경변수 `STUDIO_TOKEN_SECRET`과 같은 값이어야 한다.** 값이 다르면 TMS의 요청이 거절된다. 값은 문서·채팅에 적지 않는다.
+- **확인:** `/health` 응답에 `"lecture_configured": true`와 `service_version` 1.9.0이 보이는지 본다.
+```bash
+curl -s http://127.0.0.1:8765/health
+```
+- **롤백:** 강의영상에 문제가 생기면 `docker compose stop ollama tts`로 두 서비스만 멈춘다. api에 `depends_on`이 없어서 아카데미화는 그대로 동작한다.
+

@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fontconfig fonts-nanum \
     git \
     openssh-client \
+    libreoffice-impress poppler-utils ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
