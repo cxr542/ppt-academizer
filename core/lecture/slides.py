@@ -93,7 +93,7 @@ def render_slide_pngs(pptx: Path, out_dir: Path, run=subprocess.run, soffice=run
         if not pdf.exists():
             raise RuntimeError("LibreOffice did not produce a PDF for %s" % pptx.name)
         run(
-            ["pdftoppm", "-png", "-scale-to-x", "1920", "-scale-to-y", "1080", str(pdf), str(work / "page")],
+            ["pdftoppm", "-png", "-scale-to", "1920", str(pdf), str(work / "page")],
             check=True,
             capture_output=True,
             timeout=120,

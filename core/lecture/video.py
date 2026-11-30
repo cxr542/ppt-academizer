@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,12 +24,17 @@ class Segment:
     wav: Optional[Path] = None
 
 
+def nice_prefix() -> List[str]:
+    """Run ffmpeg at low CPU priority so /academize on the same host stays responsive."""
+    return ["nice", "-n", "10"] if shutil.which("nice") else []
+
+
 def _fmt(x: float) -> str:
     return ("%.3f" % x).rstrip("0").rstrip(".")
 
 
 def segment_cmd(seg: Segment, out: Path, audio_seconds: Optional[float] = None) -> List[str]:
-    cmd = ["ffmpeg", "-y", "-loop", "1", "-framerate", "30", "-i", str(seg.png)]
+    cmd = ["ffmpeg", "-y", "-nostdin", "-loop", "1", "-framerate", "30", "-i", str(seg.png)]
     if seg.wav is None:
         cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", str(SILENT_SECONDS)]
     else:
@@ -39,7 +45,7 @@ def segment_cmd(seg: Segment, out: Path, audio_seconds: Optional[float] = None) 
         cmd += ["-i", str(seg.wav), "-af", af]
     cmd += [
         "-vf", _VIDEO_FILTER, "-r", "30",
-        "-c:v", "libx264", "-tune", "stillimage",
+        "-c:v", "libx264", "-preset", "veryfast", "-threads", "4", "-tune", "stillimage",
         "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "1",
         "-shortest", str(out),
     ]
@@ -47,7 +53,8 @@ def segment_cmd(seg: Segment, out: Path, audio_seconds: Optional[float] = None) 
 
 
 def concat_cmd(list_file: Path, out: Path) -> List[str]:
-    return ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_file), "-c", "copy", str(out)]
+    return ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-nostdin", "-i", str(list_file),
+            "-c", "copy", "-movflags", "+faststart", str(out)]
 
 
 def ffprobe_duration(path: Path) -> float:
@@ -67,13 +74,14 @@ def assemble_video(
 ) -> Path:
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
+    nice = nice_prefix()
     parts = []
     for i, seg in enumerate(segments, 1):
         part = work_dir / ("seg_%03d.mp4" % i)
         secs = probe(seg.wav) if seg.wav is not None else None
-        run(segment_cmd(seg, part, audio_seconds=secs), check=True, timeout=TIMEOUT)
+        run(nice + segment_cmd(seg, part, audio_seconds=secs), check=True, timeout=TIMEOUT)
         parts.append(part)
     list_file = work_dir / "concat.txt"
     list_file.write_text("".join("file '%s'\n" % p.resolve() for p in parts), encoding="utf-8")
-    run(concat_cmd(list_file, Path(out)), check=True, timeout=TIMEOUT)
+    run(nice + concat_cmd(list_file, Path(out)), check=True, timeout=TIMEOUT)
     return Path(out)

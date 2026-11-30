@@ -56,7 +56,11 @@ def test_render_slide_pngs_calls_soffice_then_pdftoppm(tmp_path):
     assert [p.name for p in pngs] == ["01.png", "02.png", "03.png"]
     assert all(p.exists() for p in pngs)
     assert calls[0][1][:3] == ["--headless", "--convert-to", "pdf"]
-    assert calls[1][1][0] == "pdftoppm" and "-png" in calls[1][1] and "-scale-to-x" in calls[1][1]
+    cmd = calls[1][1]
+    assert cmd[0] == "pdftoppm" and "-png" in cmd
+    # aspect-preserving: long edge only, so 4:3 decks are not stretched (ffmpeg letterboxes)
+    assert cmd[cmd.index("-scale-to") + 1] == "1920"
+    assert "-scale-to-x" not in cmd and "-scale-to-y" not in cmd
 
 
 @pytest.mark.skipif(

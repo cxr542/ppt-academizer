@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from core.lecture.video import Segment, assemble_video, concat_cmd, ffprobe_duration, segment_cmd
+from core.lecture.video import Segment, assemble_video, concat_cmd, ffprobe_duration, nice_prefix, segment_cmd
 
 
 def test_segment_cmd_with_audio():
@@ -15,6 +15,34 @@ def test_segment_cmd_with_audio():
     assert "adelay=500:all=1" in cmd and "apad=pad_dur=0.5" in cmd
     assert "afade=t=in:st=0:d=0.03" in cmd and "areverse" not in cmd
     assert "scale=1920:1080" in cmd and "yuv420p" in cmd and "-r 30" in cmd and "-shortest" in cmd
+
+
+def test_segment_cmd_encoder_is_cheap_and_polite():
+    cmd = segment_cmd(Segment(Path("01.png"), Path("01.wav")), Path("01.mp4"))
+    assert cmd[cmd.index("-preset") + 1] == "veryfast"
+    assert cmd[cmd.index("-threads") + 1] == "4"
+    assert "-nostdin" in cmd and cmd.index("-nostdin") < cmd.index("-i")
+
+
+def test_concat_cmd_faststart_and_nostdin():
+    cmd = concat_cmd(Path("list.txt"), Path("out.mp4"))
+    assert "-nostdin" in cmd
+    assert cmd[cmd.index("-movflags") + 1] == "+faststart"
+
+
+def test_nice_prefix_only_when_available(monkeypatch):
+    monkeypatch.setattr("core.lecture.video.shutil.which", lambda n: "/usr/bin/nice")
+    assert nice_prefix() == ["nice", "-n", "10"]
+    monkeypatch.setattr("core.lecture.video.shutil.which", lambda n: None)
+    assert nice_prefix() == []
+
+
+def test_assemble_prefixes_nice(tmp_path, monkeypatch):
+    monkeypatch.setattr("core.lecture.video.shutil.which", lambda n: "/usr/bin/nice")
+    ran = []
+    assemble_video([Segment(tmp_path / "1.png", None)], tmp_path / "o.mp4", tmp_path,
+                   run=lambda c, **k: ran.append(c), probe=lambda p: 1.0)
+    assert all(c[:4] == ["nice", "-n", "10", "ffmpeg"] for c in ran)
 
 
 def test_segment_cmd_fade_out_from_audio_seconds():
@@ -33,7 +61,8 @@ def test_concat_cmd():
     assert "copy" in cmd and cmd[-1] == "out.mp4"
 
 
-def test_assemble_runs_each_segment_then_concat(tmp_path):
+def test_assemble_runs_each_segment_then_concat(tmp_path, monkeypatch):
+    monkeypatch.setattr("core.lecture.video.shutil.which", lambda n: None)
     ran = []
     segs = [Segment(tmp_path / "1.png", tmp_path / "1.wav"), Segment(tmp_path / "2.png", None)]
     out = assemble_video(segs, tmp_path / "out.mp4", tmp_path, run=lambda c, **k: ran.append(c), probe=lambda p: 2.0)
