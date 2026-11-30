@@ -194,7 +194,44 @@ def test_purge_removes_orphans_and_tmp_files(tmp_path):
     orphan.mkdir()
     os.utime(str(orphan), (1000.0, 1000.0))
     job = store.create(b"x")
-    (job.dir / "job.json.abcd1234.tmp").write_text("{")
+    stale = job.dir / "job.json.abcd1234.tmp"
+    stale.write_text("{")
+    os.utime(str(stale), (time.time() - 120, time.time() - 120))
+    fresh = job.dir / "job.json.ffff0000.tmp"
+    fresh.write_text("{")  # may belong to a save() in flight
     assert store.purge_expired(time.time()) == 1
     assert not orphan.exists() and job.dir.exists()
-    assert not list(job.dir.glob("job.json.*.tmp"))
+    assert not stale.exists() and fresh.exists()
+
+
+def test_purge_ignores_non_job_directories(tmp_path):
+    import os
+    store = JobStore(tmp_path, ttl_seconds=100)
+    other = tmp_path / "lost+found"
+    other.mkdir()
+    os.utime(str(other), (1000.0, 1000.0))
+    assert store.purge_expired(time.time()) == 0
+    assert other.exists()
+
+
+def test_start_render_retries_tts_and_render_failures(tmp_path):
+    for code in ("tts_failed", "render_failed"):
+        store, jid = new_job(tmp_path / code)
+        deps = make_deps(tmp_path)
+        prepare_job(store, jid, deps)
+        job = store.get(jid)
+        job.status, job.error_code = "failed", code
+        store.save(job)
+        start_render(store, jid, ["a", "b", "c"])
+        got = store.get(jid)
+        assert got.status == "rendering" and got.error_code is None
+
+
+def test_start_render_does_not_retry_other_failures(tmp_path):
+    for code in ("convert_failed", "script_failed", "interrupted"):
+        store, jid = new_job(tmp_path / code)
+        job = store.get(jid)
+        job.status, job.error_code = "failed", code
+        store.save(job)
+        with pytest.raises(RenderRejected):
+            start_render(store, jid, [])

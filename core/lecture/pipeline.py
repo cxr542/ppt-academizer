@@ -18,6 +18,7 @@ from core.lecture.video import Segment, assemble_video
 
 log = logging.getLogger("ppt-academizer.lecture")
 _RENDER_LOCK = threading.Lock()
+_RETRYABLE = ('tts_failed', 'render_failed')  # slides intact; only synthesis/assembly failed
 
 
 class RenderRejected(Exception):
@@ -101,13 +102,15 @@ def start_render(store: JobStore, job_id: str, scripts: List[str]) -> None:
     """Validate and atomically claim a job for rendering (raises RenderRejected)."""
     with _RENDER_LOCK:
         job = store.get(job_id)
-        if job is None or job.status != "scripts_ready":
+        retryable = job is not None and job.status == "failed" and job.error_code in _RETRYABLE
+        if job is None or (job.status != "scripts_ready" and not retryable):
             raise RenderRejected("not_ready")
         if len(scripts) != len(job.slides):
             raise RenderRejected("count_mismatch")
         for slide, script in zip(job.slides, scripts):
             slide["script"] = script
         job.status = "rendering"
+        job.error_code = None
         job.progress = 0.0
         store.save(job)
 

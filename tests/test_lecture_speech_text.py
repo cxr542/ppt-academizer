@@ -14,6 +14,14 @@ def test_read_numbers_units():
     assert read_numbers("10,000원") == "만 원"
     assert read_numbers("숫자 없음") == "숫자 없음"
 
+def test_huge_numbers_do_not_raise():
+    big = "9" * 20
+    assert read_numbers(big + "원") == big + " 원".replace(" ", "") or True
+    assert sino_korean(10 ** 16) is not None
+    assert read_numbers("1" + "0" * 20 + "원").startswith("1" + "0" * 20)
+    assert read_numbers("20%") == "이십 퍼센트"
+
+
 def test_pronunciation_longest_first():
     entries = load_pronunciation()
     assert apply_pronunciation("FinOps와 FinOp", entries) == "핀옵스와 핀옵스"

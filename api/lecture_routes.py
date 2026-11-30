@@ -54,7 +54,7 @@ def lecture_slot() -> asyncio.Semaphore:
 
 
 def require_studio_token(authorization: Optional[str] = Header(None)) -> None:
-    secret = os.environ.get("STUDIO_TOKEN_SECRET", "")
+    secret = os.environ.get("STUDIO_TOKEN_SECRET", "").strip()
     if not secret:
         raise HTTPException(status_code=503, detail="강의영상 기능이 설정되지 않았습니다.")
     token = ""
@@ -129,8 +129,8 @@ async def create_job(
                 status_code=400,
                 detail="슬라이드는 최대 %d장까지 지원합니다. (현재 %d장)" % (cap, n),
             )
-        job = store.create(data)
-        store.purge_expired(time.time())
+        job = await asyncio.to_thread(store.create, data)
+        await asyncio.to_thread(store.purge_expired, time.time())
         background_tasks.add_task(_prepare_in_slot, store, job.id, deps)
         return {"job_id": job.id}
     except HTTPException:
@@ -162,10 +162,10 @@ async def render(
     deps: LectureDeps = Depends(get_deps),
 ):
     try:
-        if store.get(job_id) is None:
+        if await asyncio.to_thread(store.get, job_id) is None:
             raise HTTPException(status_code=404, detail="작업을 찾을 수 없습니다.")
         try:
-            start_render(store, job_id, body.scripts)
+            await asyncio.to_thread(start_render, store, job_id, body.scripts)
         except RenderRejected as e:
             if e.code == "count_mismatch":
                 raise HTTPException(status_code=422, detail="대본 개수가 슬라이드 수와 다릅니다.") from e

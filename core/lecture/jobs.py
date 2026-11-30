@@ -89,14 +89,15 @@ class JobStore:
     def purge_expired(self, now: float) -> int:
         n = 0
         for d in list(self.root.iterdir()):
-            if not d.is_dir():
+            if not d.is_dir() or not _ID_RE.match(d.name):
                 continue
             job = self.get(d.name)
             if job is not None:
                 created = job.created_at
                 for tmp in d.glob("job.json.*.tmp"):
                     try:
-                        tmp.unlink()
+                        if now - tmp.stat().st_mtime > 60:  # younger ones may be a save() in flight
+                            tmp.unlink()
                     except OSError:
                         pass
             else:

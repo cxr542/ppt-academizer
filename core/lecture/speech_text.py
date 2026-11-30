@@ -47,6 +47,8 @@ def _group_to_korean(g: int) -> str:
 def sino_korean(n: int) -> str:
     if n == 0:
         return "영"
+    if n >= _MAX_READABLE:
+        return str(n)
     parts = []
     big = 0
     while n > 0:
@@ -67,8 +69,13 @@ _RANGE_RE = re.compile(r"(%s)\s*~\s*(%s)\s*(%s)" % (_NUM, _NUM, _UNIT))
 _NUM_UNIT_RE = re.compile(r"(%s)\s*(%s)" % (_NUM, _UNIT))
 
 
-def _read_number(s: str) -> str:
+_MAX_READABLE = 10 ** 16  # beyond the unit table (up to 조) numbers stay as digits
+
+
+def _read_number(s: str) -> Optional[str]:
     s = s.replace(",", "")
+    if int(s.split(".", 1)[0]) >= _MAX_READABLE:
+        return None
     if "." in s:
         whole, frac = s.split(".", 1)
         return "%s 점 %s" % (sino_korean(int(whole)), " ".join(_DIGITS[int(c)] for c in frac))
@@ -79,12 +86,22 @@ def _unit_word(u: str) -> str:
     return "퍼센트" if u == "%" else u
 
 
+def _range_sub(m) -> str:
+    a, b = _read_number(m.group(1)), _read_number(m.group(2))
+    if a is None or b is None:
+        return m.group(0)
+    return "%s에서 %s %s" % (a, b, _unit_word(m.group(3)))
+
+
+def _num_unit_sub(m) -> str:
+    n = _read_number(m.group(1))
+    if n is None:
+        return m.group(0)
+    return "%s %s" % (n, _unit_word(m.group(2)))
+
+
 def read_numbers(text: str) -> str:
-    text = _RANGE_RE.sub(
-        lambda m: "%s에서 %s %s" % (_read_number(m.group(1)), _read_number(m.group(2)), _unit_word(m.group(3))),
-        text,
-    )
-    return _NUM_UNIT_RE.sub(lambda m: "%s %s" % (_read_number(m.group(1)), _unit_word(m.group(2))), text)
+    return _NUM_UNIT_RE.sub(_num_unit_sub, _RANGE_RE.sub(_range_sub, text))
 
 
 def to_speech_text(script: str, entries: List[Tuple[str, str]]) -> str:

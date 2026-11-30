@@ -73,6 +73,8 @@ def make_deps(n=3):
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("STUDIO_TOKEN_SECRET", SECRET)
     store = JobStore(tmp_path / "jobs")
+    # startup (fail_interrupted) must never touch the real /tmp/lecture-jobs
+    monkeypatch.setattr("api.lecture_routes._store", store)
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_deps] = lambda: make_deps()
     with AsgiClient(app) as c:
@@ -211,3 +213,85 @@ def test_startup_fails_interrupted_jobs(tmp_path, monkeypatch):
     with AsgiClient(app):
         pass
     assert store.get(job.id).status == "failed" and store.get(job.id).error_code == "interrupted"
+
+
+class _FakeResp:
+    def __init__(self, body, status=200):
+        self._body, self.status = body, status
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _tags(models):
+    import json
+    return _FakeResp(json.dumps({"models": [{"name": m} for m in models]}).encode())
+
+
+def _network(monkeypatch, models):
+    monkeypatch.setattr("core.lecture.health.urllib.request.urlopen", lambda *a, **k: _tags(models))
+    monkeypatch.setattr("core.lecture.health.HttpSynthesizer",
+                        lambda: type("S", (), {"healthy": lambda self: True})())
+
+
+def test_network_ok_requires_script_model_listed(monkeypatch):
+    monkeypatch.delenv("LECTURE_SCRIPT_MODEL", raising=False)
+    _network(monkeypatch, ["gemma4:e4b"])
+    assert lecture_health._network_ok() is True
+    _network(monkeypatch, ["llama3:8b"])
+    assert lecture_health._network_ok() is False
+    _network(monkeypatch, [])
+    assert lecture_health._network_ok() is False
+
+
+def test_network_ok_model_name_normalisation_and_override(monkeypatch):
+    monkeypatch.setenv("LECTURE_SCRIPT_MODEL", "mymodel")
+    _network(monkeypatch, ["mymodel:latest"])
+    assert lecture_health._network_ok() is True
+    monkeypatch.setenv("LECTURE_SCRIPT_MODEL", "mymodel:latest")
+    _network(monkeypatch, ["mymodel"])
+    assert lecture_health._network_ok() is True
+
+
+def test_secret_with_whitespace_still_verifies(client, monkeypatch):
+    monkeypatch.setenv("STUDIO_TOKEN_SECRET", "  " + SECRET + "\n")
+    assert client.get("/lecture/jobs/" + "0" * 32, headers=auth()).status_code == 404
+    lecture_health.reset_cache()
+    monkeypatch.setattr("shutil.which", lambda name: "/bin/" + name)
+    monkeypatch.setattr(lecture_health, "_network_ok", lambda: True)
+    assert lecture_health.lecture_configured() is True
+    monkeypatch.setenv("STUDIO_TOKEN_SECRET", " \n")
+    assert lecture_health.lecture_configured() is False
+    lecture_health.reset_cache()
+
+
+def test_blocking_store_calls_run_off_the_event_loop(client, monkeypatch):
+    import asyncio
+    offloaded = []
+    real = asyncio.to_thread
+
+    async def spy(func, *a, **k):
+        offloaded.append(getattr(func, "__name__", str(func)))
+        return await real(func, *a, **k)
+
+    monkeypatch.setattr("api.lecture_routes.asyncio.to_thread", spy)
+    jid = upload(client).json()["job_id"]
+    wait_status(client, jid, "scripts_ready")
+    client.post("/lecture/jobs/%s/render" % jid, json={"scripts": ["a", "b", "c"]}, headers=auth())
+    for name in ("create", "purge_expired", "start_render"):
+        assert name in offloaded
+
+
+def test_render_rejection_codes_survive_threading(client):
+    jid = upload(client).json()["job_id"]
+    wait_status(client, jid, "scripts_ready")
+    assert client.post("/lecture/jobs/%s/render" % jid, json={"scripts": ["a"]},
+                       headers=auth()).status_code == 422
+    assert client.post("/lecture/jobs/%s/render" % ("0" * 32), json={"scripts": []},
+                       headers=auth()).status_code == 404
