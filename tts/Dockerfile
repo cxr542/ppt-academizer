@@ -7,6 +7,7 @@ RUN apt-get update \
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir torch==2.4.1 torchaudio==2.4.1
 
+# TODO: pin MeloTTS to a verified commit (git+https://...MeloTTS.git@<sha>); currently tracks the default branch.
 RUN pip install --no-cache-dir git+https://github.com/myshell-ai/MeloTTS.git \
     && python -m unidic download
 

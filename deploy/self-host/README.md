@@ -155,15 +155,21 @@ schtasks /run /tn "okestro-wsl-boot"
 
 - **갱신은 `okestro` 계정의 예약 작업 방식으로 한다.** SSH `user` 계정에서 `wsl -d docker-host`를 실행하지 않는다. 옛 롤백 배포판이 켜져 8765 포트가 충돌한다(6절·8절 참고).
 - **GPU는 `runtime: nvidia`로 붙인다.** 서버의 Docker 설정은 재시작 없이 HUP reload만 했기 때문에, Docker를 재시작하기 전에는 `--gpus`나 device 요청 방식이 동작하지 않는다.
-- **처음 한 번 모델을 받는다.** 모델은 `./ollama` 폴더에 저장되며(git 제외) 다시 받을 필요가 없다.
+- **먼저 최신 코드를 받는다.** `docker-host` 안에서 `cd ppt-academizer && git pull && cd deploy/self-host` 순서로 이동한 뒤 진행한다.
+- **첫 빌드는 무겁다.** LibreOffice와 CUDA용 torch가 들어간 tts 이미지를 새로 만들어 수 GB를 받고, Docker 레거시 빌더라 시간이 오래 걸린다. 업무 시간 밖에 하고, 이미 도는 api는 빌드가 끝나기 전까지 그대로 동작한다.
+- **모델은 처음 한 번 받는다.** 모델은 이름 있는 볼륨 `ollama-models`에 저장되어 다시 받을 필요가 없다. 6절과 같이 `okestro` 계정의 예약 작업 방식으로 실행한다(SSH `user` 계정에서 `wsl -d docker-host` 금지).
 ```bash
 docker compose up -d --build
 docker compose exec ollama ollama pull gemma4:e4b
 ```
+- **`lecture_configured`는 모델을 받고 ollama·tts가 응답할 때까지 `false`다.** `/health`는 이 값을 30초 동안 캐시하므로 반영까지 최대 30초 걸린다.
+- **GPU(8GB)는 ollama와 tts가 나눠 쓴다.** ollama는 `OLLAMA_KEEP_ALIVE=1m`으로 쉬는 동안 모델을 내려 VRAM을 비운다.
+- **이미지 버전:** `ollama/ollama`는 고정하지 않았다(`latest`). 업데이트로 동작이 바뀔 수 있으니 갱신 뒤 강의영상을 한 번 시험한다. tts의 MeloTTS도 아직 커밋 고정 전이다.
 - **`.env`의 `STUDIO_TOKEN_SECRET`은 TMS Vercel 환경변수 `STUDIO_TOKEN_SECRET`과 같은 값이어야 한다.** 값이 다르면 TMS의 요청이 거절된다. 값은 문서·채팅에 적지 않는다.
 - **확인:** `/health` 응답에 `"lecture_configured": true`와 `service_version` 1.9.0이 보이는지 본다.
 ```bash
 curl -s http://127.0.0.1:8765/health
 ```
+- **롤백 연습:** 배포 직후 한 번 `docker compose stop ollama tts`를 실행하고 `/health`가 200이며 아카데미화가 그대로 되는지 확인한 뒤 `docker compose start ollama tts`로 되돌린다.
 - **롤백:** 강의영상에 문제가 생기면 `docker compose stop ollama tts`로 두 서비스만 멈춘다. api에 `depends_on`이 없어서 아카데미화는 그대로 동작한다.
 
