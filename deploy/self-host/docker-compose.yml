@@ -17,6 +17,9 @@ services:
       TEMPLATE_PPTX: /assets/academy-template.pptx
       BRAND_DIR: /assets/brand
       PPT_ACADEMIZER_MAX_CONCURRENT: "3"
+      OLLAMA_URL: http://ollama:11434
+      LECTURE_TTS_URL: http://tts:8000
+      LECTURE_JOBS_DIR: /tmp/lecture-jobs
     volumes:
       - ./assets:/assets:ro
     mem_limit: 16g
@@ -26,3 +29,36 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+
+  # 강의영상용 대본 생성(LLM). 바깥에 열지 않고 api 컨테이너만 http://ollama:11434 로 쓴다.
+  # GPU는 runtime: nvidia 로 붙인다(서버 Docker 설정이 재시작 없이 reload만 되어 --gpus 방식은 쓸 수 없다).
+  # api는 depends_on을 두지 않는다. 이 서비스가 죽어도 아카데미화는 떠야 한다.
+  ollama:
+    image: ollama/ollama
+    container_name: ppt-academizer-ollama
+    restart: unless-stopped
+    runtime: nvidia
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      # GPU(8GB)를 tts와 나눠 쓰므로 모델을 1분 뒤 내려 VRAM을 비운다.
+      OLLAMA_KEEP_ALIVE: "1m"
+    volumes:
+      - ollama-models:/root/.ollama
+    mem_limit: 10g
+
+  # 강의영상용 음성 합성(MeloTTS). api 컨테이너만 http://tts:8000 으로 쓴다.
+  tts:
+    build:
+      context: ../../tts
+    image: ppt-academizer-tts:local
+    container_name: ppt-academizer-tts
+    restart: unless-stopped
+    runtime: nvidia
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    mem_limit: 8g
+
+volumes:
+  ollama-models: {}

@@ -1,0 +1,21 @@
+# Build context for the api image (Dockerfile copies only: api core engine config scripts requirements.txt docker/)
+deploy
+.git
+.github
+.venv
+.superpowers
+.pytest_cache
+tests
+outputs
+output
+logs
+releases
+web
+docs
+tts
+netlify
+**/__pycache__
+**/*.pyc
+.env
+.env.local
+assets-*

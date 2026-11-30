@@ -1,0 +1,108 @@
+"""Speech text conversion: pronunciation dictionary + Korean number reading."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+DEFAULT_PRONUNCIATION = Path(__file__).resolve().parents[2] / "config" / "pronunciation.json"
+
+_DIGITS = ["영", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"]
+_SMALL_UNITS = ["", "십", "백", "천"]
+_BIG_UNITS = ["", "만", "억", "조"]
+
+
+def load_pronunciation(path: Optional[Path] = None) -> List[Tuple[str, str]]:
+    src = Path(path) if path is not None else DEFAULT_PRONUNCIATION
+    data = json.loads(src.read_text(encoding="utf-8"))
+    pairs = [(item["from"], item["to"]) for item in data]
+    pairs.sort(key=lambda p: len(p[0]), reverse=True)
+    return pairs
+
+
+def apply_pronunciation(text: str, entries: List[Tuple[str, str]]) -> str:
+    # Single pass so a replacement is never re-matched by a later entry.
+    if not entries:
+        return text
+    ordered = sorted(entries, key=lambda p: len(p[0]), reverse=True)
+    table = dict(ordered)
+    pattern = re.compile("|".join(re.escape(k) for k, _ in ordered))
+    return pattern.sub(lambda m: table[m.group(0)], text)
+
+
+def _group_to_korean(g: int) -> str:
+    out = []
+    for pos in range(3, -1, -1):
+        d = (g // 10 ** pos) % 10
+        if d == 0:
+            continue
+        if d == 1 and pos > 0:
+            out.append(_SMALL_UNITS[pos])
+        else:
+            out.append(_DIGITS[d] + _SMALL_UNITS[pos])
+    return "".join(out)
+
+
+def sino_korean(n: int) -> str:
+    if n == 0:
+        return "영"
+    if n >= _MAX_READABLE:
+        return str(n)
+    parts = []
+    big = 0
+    while n > 0:
+        g = n % 10000
+        if g:
+            if g == 1 and big > 0:
+                parts.append(_BIG_UNITS[big])
+            else:
+                parts.append(_group_to_korean(g) + _BIG_UNITS[big])
+        n //= 10000
+        big += 1
+    return "".join(reversed(parts))
+
+
+_NUM = r"\d+(?:,\d{3})*(?:\.\d+)?"
+_UNIT = r"(?:%|개월|[일분초년월배장원명회])"
+_RANGE_RE = re.compile(r"(%s)\s*~\s*(%s)\s*(%s)" % (_NUM, _NUM, _UNIT))
+_NUM_UNIT_RE = re.compile(r"(%s)\s*(%s)" % (_NUM, _UNIT))
+
+
+_MAX_READABLE = 10 ** 16  # beyond the unit table (up to 조) numbers stay as digits
+
+
+def _read_number(s: str) -> Optional[str]:
+    s = s.replace(",", "")
+    if int(s.split(".", 1)[0]) >= _MAX_READABLE:
+        return None
+    if "." in s:
+        whole, frac = s.split(".", 1)
+        return "%s 점 %s" % (sino_korean(int(whole)), " ".join(_DIGITS[int(c)] for c in frac))
+    return sino_korean(int(s))
+
+
+def _unit_word(u: str) -> str:
+    return "퍼센트" if u == "%" else u
+
+
+def _range_sub(m) -> str:
+    a, b = _read_number(m.group(1)), _read_number(m.group(2))
+    if a is None or b is None:
+        return m.group(0)
+    return "%s에서 %s %s" % (a, b, _unit_word(m.group(3)))
+
+
+def _num_unit_sub(m) -> str:
+    n = _read_number(m.group(1))
+    if n is None:
+        return m.group(0)
+    return "%s %s" % (n, _unit_word(m.group(2)))
+
+
+def read_numbers(text: str) -> str:
+    return _NUM_UNIT_RE.sub(_num_unit_sub, _RANGE_RE.sub(_range_sub, text))
+
+
+def to_speech_text(script: str, entries: List[Tuple[str, str]]) -> str:
+    return read_numbers(apply_pronunciation(script, entries))

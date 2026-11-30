@@ -1,0 +1,14 @@
+[
+  {"from": "FinOps", "to": "핀옵스"},
+  {"from": "FinOp", "to": "핀옵스"},
+  {"from": "AIOps", "to": "에이아이옵스"},
+  {"from": "AIOP", "to": "에이아이옵스"},
+  {"from": "AIOp", "to": "에이아이옵스"},
+  {"from": "REST API", "to": "레스트 에이피아이"},
+  {"from": "API", "to": "에이피아이"},
+  {"from": "GraphQL", "to": "그래프큐엘"},
+  {"from": "SDK", "to": "에스디케이"},
+  {"from": "CMP", "to": "씨엠피"},
+  {"from": "CSP", "to": "씨에스피"},
+  {"from": "Abstraction", "to": "앱스트랙션"}
+]

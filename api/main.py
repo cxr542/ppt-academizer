@@ -27,11 +27,13 @@ from api.errors import (  # noqa: E402
     missing_resource_error,
     unreadable_pptx_error,
 )
+from api.lecture_routes import router as lecture_router  # noqa: E402
 from api.isolation import ConversionWorkerDied, run_isolated  # noqa: E402
 from api.upload_handlers import (  # noqa: E402
     remove_upload_tmp,
     save_upload_bounded,
 )
+from core.lecture.health import lecture_configured  # noqa: E402
 from core.ppt_test_path import ensure_engine_on_path  # noqa: E402
 from core.slide_limits import standard_max_slides  # noqa: E402
 from core.upload_limits import max_upload_bytes, max_upload_mb  # noqa: E402
@@ -70,6 +72,8 @@ if _origins:
             "Content-Disposition",
         ],
     )
+
+app.include_router(lecture_router)
 
 if WEB.is_dir():
     app.mount("/static", StaticFiles(directory=WEB), name="static")
@@ -156,6 +160,7 @@ def health():
         "brand_configured": bool(brand_dir),
         "brand_dir": str(brand_dir) if brand_dir else None,
         "llm_configured": bool(__import__("os").environ.get("GEMINI_API_KEY")),
+        "lecture_configured": lecture_configured(),
         "max_upload_mb": max_upload_mb(),
         "max_upload_bytes": max_upload_bytes(),
         "standard_max_slides": standard_max_slides(),

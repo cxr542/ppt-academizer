@@ -2,6 +2,15 @@
 
 형식: [Keep a Changelog](https://keepachangelog.com/). 상세는 [releases/](releases/) 참고.
 
+## [1.9.0] - 2026-11-27
+
+Feat: **강의영상(아카데미 스튜디오) 엔진.** 덱을 올리면 슬라이드별 대본(Ollama gemma4:e4b)을 만들고, 음성(MeloTTS)과 슬라이드 이미지를 합쳐 mp4로 렌더링하는 작업 API를 추가했습니다.  
+1. 엔진 이미지에 `libreoffice-impress`, `poppler-utils`, `ffmpeg`를 추가했습니다(슬라이드 이미지 변환과 영상 조립).  
+2. self-host compose에 `ollama`, `tts` 서비스를 추가했습니다. 둘 다 `runtime: nvidia`이고 바깥 포트를 열지 않습니다. api에는 `depends_on`을 두지 않아 이 서비스들이 죽어도 아카데미화는 계속 동작합니다.  
+3. `.env`에 `STUDIO_TOKEN_SECRET`(TMS Vercel 환경변수와 같은 값)이 필요합니다. `/health`의 `lecture_configured`로 설정 여부를 확인합니다.  
+4. 설정 방법과 롤백은 `deploy/self-host/README.md`의 "강의영상(아카데미 스튜디오)" 절에 있습니다.  
+확인: compose 구성 테스트 추가.  
+
 ## [1.8.13] - 2026-11-24
 
 Fix: **텍스트 상자의 불릿·정렬·세로 위치와 카드 모서리가 변환 중 사라지던 문제.** (OKESTRO CMP v3.0.5 영업용 What's New 1·3~5페이지에서 확인)  
