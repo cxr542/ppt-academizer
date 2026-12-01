@@ -8,9 +8,11 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from office.soffice import run_soffice
+from office.soffice import get_soffice_env
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+from core.lecture.render_prep import eot_to_ttf, prepare_render_copy
 
 
 @dataclass
@@ -74,7 +76,16 @@ def count_slides(pptx: Path) -> int:
     return len(_visible_slides(Presentation(str(pptx))))
 
 
-def render_slide_pngs(pptx: Path, out_dir: Path, run=subprocess.run, soffice=run_soffice) -> list:
+def run_soffice(args: list, env: dict = None, **kwargs) -> subprocess.CompletedProcess:
+    """Run LibreOffice with its sandbox-safe environment plus any extra variables."""
+    full_env = get_soffice_env()
+    if env:
+        full_env.update(env)
+    return subprocess.run(["soffice"] + list(args), env=full_env, **kwargs)
+
+
+def render_slide_pngs(pptx: Path, out_dir: Path, run=subprocess.run, soffice=run_soffice,
+                      convert=eot_to_ttf) -> list:
     pptx = Path(pptx)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -83,8 +94,12 @@ def render_slide_pngs(pptx: Path, out_dir: Path, run=subprocess.run, soffice=run
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
     try:
+        # LibreOffice draws a prepared copy: embedded fonts installed, orphan placeholders fixed.
+        render_src, fonts_conf = prepare_render_copy(pptx, work / "prep", convert=convert)
+        extra_env = {"FONTCONFIG_FILE": str(fonts_conf)} if fonts_conf else {}
         soffice(
-            ["--headless", "--convert-to", "pdf", "--outdir", str(work), str(pptx)],
+            ["--headless", "--convert-to", "pdf", "--outdir", str(work), str(render_src)],
+            env=extra_env,
             check=True,
             capture_output=True,
             timeout=300,

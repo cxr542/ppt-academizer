@@ -142,3 +142,44 @@ def test_render_ignores_stale_files_and_orders_numerically(tmp_path):
     assert [p.name for p in pngs] == ["%02d.png" % i for i in range(1, 13)]
     assert [p.read_bytes()[-1] for p in pngs] == list(range(1, 13))
     assert not (out / ".render-tmp").exists()
+
+
+def test_render_uses_prepared_copy_and_embedded_fonts(tmp_path):
+    import zipfile as _zf
+    deck = make_deck(tmp_path)
+    with _zf.ZipFile(deck, "a") as z:
+        z.writestr("ppt/fonts/font1.fntdata", b"EOT")
+    seen = {}
+
+    def fake_soffice(args, **kw):
+        seen["src"] = args[-1]
+        seen["env"] = kw.get("env") or {}
+        (Path(args[args.index("--outdir") + 1]) / "deck.pdf").write_bytes(b"%PDF")
+
+    def fake_run(cmd, **kw):
+        for i in (1, 2, 3):
+            Path(str(cmd[-1]) + f"-{i}.png").write_bytes(b"png")
+
+    def fake_convert(src, dst):
+        dst.write_bytes(b"TTF")
+        return True
+
+    render_slide_pngs(deck, tmp_path / "out", run=fake_run, soffice=fake_soffice, convert=fake_convert)
+    assert seen["src"] != str(deck) and seen["src"].endswith("deck.pptx")  # render copy, same name
+    assert seen["env"].get("FONTCONFIG_FILE", "").endswith("fonts.conf")
+
+
+def test_render_without_embedded_fonts_sets_no_fontconfig(tmp_path):
+    deck = make_deck(tmp_path)
+    seen = {}
+
+    def fake_soffice(args, **kw):
+        seen["env"] = kw.get("env") or {}
+        (Path(args[args.index("--outdir") + 1]) / "deck.pdf").write_bytes(b"%PDF")
+
+    def fake_run(cmd, **kw):
+        for i in (1, 2, 3):
+            Path(str(cmd[-1]) + f"-{i}.png").write_bytes(b"png")
+
+    render_slide_pngs(deck, tmp_path / "out", run=fake_run, soffice=fake_soffice, convert=lambda s, d: True)
+    assert "FONTCONFIG_FILE" not in seen["env"]
