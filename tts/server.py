@@ -19,7 +19,7 @@ class SynthesizeRequest(BaseModel):
     speed: float = 1.0
 
 
-SENTENCE_GAP_SECONDS = 0.35
+SENTENCE_GAP_SECONDS = 0.1  # MeloTTS already trails each sentence with ~0.9 s
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 

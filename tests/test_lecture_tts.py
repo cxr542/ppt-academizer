@@ -117,8 +117,11 @@ def test_synthesizes_whole_sentences_without_comma_splits():
     # one synthesis call per sentence, commas kept inside the sentence
     assert [c[0] for c in model.calls] == [["첫 문장은 쉼표, 그리고 쉼표를 포함합니다."], ["둘째 문장입니다!"]]
     rate, frames, channels, width = _wav_info(r.content)
-    # 0.1 s + 0.35 s gap + 0.1 s at 100 Hz, mono 16-bit
-    assert (rate, channels, width) == (100, 1, 2) and frames == 10 + 35 + 10
+    from tts.server import SENTENCE_GAP_SECONDS
+
+    # 0.1 s + gap + 0.1 s at 100 Hz, mono 16-bit
+    assert (rate, channels, width) == (100, 1, 2)
+    assert frames == 10 + int(100 * SENTENCE_GAP_SECONDS) + 10
 
 
 def test_split_sentences():
