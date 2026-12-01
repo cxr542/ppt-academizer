@@ -27,8 +27,32 @@ def apply_pronunciation(text: str, entries: List[Tuple[str, str]]) -> str:
         return text
     ordered = sorted(entries, key=lambda p: len(p[0]), reverse=True)
     table = dict(ordered)
-    pattern = re.compile("|".join(re.escape(k) for k, _ in ordered))
+    pattern = re.compile("|".join(_bounded(k) for k, _ in ordered))
     return pattern.sub(lambda m: table[m.group(0)], text)
+
+
+def _bounded(key: str) -> str:
+    """Match an English key only as a whole word (Korean particles may follow directly)."""
+    out = re.escape(key)
+    if key[:1].isascii() and key[:1].isalpha():
+        out = r"(?<![A-Za-z])" + out
+    if key[-1:].isascii() and key[-1:].isalpha():
+        out = out + r"(?![A-Za-z])"
+    return out
+
+
+_LETTER_NAMES = {
+    "A": "에이", "B": "비", "C": "씨", "D": "디", "E": "이", "F": "에프", "G": "지", "H": "에이치",
+    "I": "아이", "J": "제이", "K": "케이", "L": "엘", "M": "엠", "N": "엔", "O": "오", "P": "피",
+    "Q": "큐", "R": "알", "S": "에스", "T": "티", "U": "유", "V": "브이", "W": "더블유", "X": "엑스",
+    "Y": "와이", "Z": "지",
+}
+_ACRONYM_RE = re.compile(r"(?<![A-Za-z])[A-Z]{2,6}(?![A-Za-z])")
+
+
+def spell_acronyms(text: str) -> str:
+    """Read all-caps acronyms the dictionary does not know letter by letter (XYZ -> 엑스와이지)."""
+    return _ACRONYM_RE.sub(lambda m: "".join(_LETTER_NAMES[c] for c in m.group(0)), text)
 
 
 def _group_to_korean(g: int) -> str:
@@ -105,4 +129,4 @@ def read_numbers(text: str) -> str:
 
 
 def to_speech_text(script: str, entries: List[Tuple[str, str]]) -> str:
-    return read_numbers(apply_pronunciation(script, entries))
+    return read_numbers(spell_acronyms(apply_pronunciation(script, entries)))
