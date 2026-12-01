@@ -32,3 +32,25 @@ def test_to_speech_text_keeps_original_untouched():
     src = "CMP 도입으로 20% 절감"
     assert to_speech_text(src, load_pronunciation()) == "씨엠피 도입으로 이십 퍼센트 절감"
     assert src == "CMP 도입으로 20% 절감"
+
+
+def test_common_cloud_terms_are_read_in_korean():
+    entries = load_pronunciation()
+    out = to_speech_text("주요 도구는 Terraform, Ansible, CloudFormation입니다.", entries)
+    assert out == "주요 도구는 테라폼, 앤서블, 클라우드포메이션입니다."
+    assert to_speech_text("ISMS 같은 컴플라이언스와 RBAC", entries) == "아이에스엠에스 같은 컴플라이언스와 알백"
+    assert to_speech_text("AWS의 EC2와 VMware vCenter", entries) == "에이더블유에스의 이씨투와 브이엠웨어 브이센터"
+
+
+def test_unknown_all_caps_acronyms_are_spelled_letter_by_letter():
+    entries = load_pronunciation()
+    assert to_speech_text("XYZ 시스템", entries) == "엑스와이지 시스템"
+    assert to_speech_text("KMS로 암호화", entries) == "케이엠에스로 암호화"
+
+
+def test_dictionary_respects_english_word_boundaries():
+    entries = load_pronunciation()
+    # "API" must not be replaced inside a longer English word, and known longer terms win.
+    assert to_speech_text("RAPID 개발", entries) == "알에이피아이디 개발"
+    assert to_speech_text("AIOps와 FinOps", entries) == "에이아이옵스와 핀옵스"
+    assert to_speech_text("CMP를 도입", entries) == "씨엠피를 도입"
