@@ -46,35 +46,60 @@ def segment_total_seconds(audio_seconds: float) -> float:
     return math.ceil(needed / ALIGN_SECONDS - 1e-9) * ALIGN_SECONDS
 
 
-def segment_cmd(seg: Segment, out: Path, audio_seconds: Optional[float] = None) -> List[str]:
-    cmd = ["ffmpeg", "-y", "-nostdin", "-loop", "1", "-framerate", str(FPS), "-i", str(seg.png)]
-    if seg.wav is None:
-        total = math.ceil(SILENT_SECONDS / ALIGN_SECONDS - 1e-9) * ALIGN_SECONDS
-        cmd += ["-f", "lavfi", "-i", "anullsrc=r=%d:cl=mono" % SAMPLE_RATE]
-    else:
-        total = segment_total_seconds(audio_seconds if audio_seconds is not None else 0.0)
-        # whole_dur pads the audio to exactly `total` on every ffmpeg version; a bare "apad" plus "-t"
-        # only pads on ffmpeg 7+ (Debian's 5.1 stopped at the end of the speech).
-        af = "aresample=%d,adelay=500:all=1,apad=whole_dur=%s,afade=t=in:st=0:d=0.03" % (SAMPLE_RATE, _fmt(total))
-        if audio_seconds is not None:
-            af += ",afade=t=out:st=%s:d=0.03" % _fmt(total - FADE_SECONDS)
-        cmd += ["-i", str(seg.wav), "-af", af]
-    # Both tracks are cut to exactly `total` by "-t" alone. Not "-shortest": it stopped the video only after
-    # the encoder had read ahead, leaving every segment's video ~0.6 s longer than its audio. Not
-    # "-frames:v" either: ffmpeg 5.1 (the server's) closes the whole file, audio included, when the video
-    # reaches that frame count, which cut the speech short.
-    cmd += [
+def silent_total_seconds() -> float:
+    return math.ceil(SILENT_SECONDS / ALIGN_SECONDS - 1e-9) * ALIGN_SECONDS
+
+
+def segment_video_cmd(seg: Segment, out: Path, total: float) -> List[str]:
+    """One slide as a silent H.264 clip of exactly `total` seconds (a whole number of frames).
+
+    Cut with "-t" only: not "-shortest" (it left every clip ~0.6 s longer than its audio) and not
+    "-frames:v" (ffmpeg 5.1 closes the whole file when the video reaches that count). ffmpeg compares
+    frame times with "-t" in whole microseconds and drops a frame that lands exactly on it, so
+    "-t total" yields exactly total x 30 frames (cutting half a frame early would lose one).
+    """
+    return [
+        "ffmpeg", "-y", "-nostdin", "-loop", "1", "-framerate", str(FPS), "-i", str(seg.png),
         "-vf", _VIDEO_FILTER, "-r", str(FPS),
         "-c:v", "libx264", "-preset", "veryfast", "-threads", "4", "-tune", "stillimage",
-        "-c:a", "aac", "-b:a", "192k", "-ar", str(SAMPLE_RATE), "-ac", "1",
-        "-t", "%.6f" % total, str(out),
+        "-an", "-t", "%.6f" % total, str(out),
     ]
-    return cmd
 
 
-def concat_cmd(list_file: Path, out: Path) -> List[str]:
-    return ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-nostdin", "-i", str(list_file),
-            "-c", "copy", "-movflags", "+faststart", str(out)]
+def segment_audio_cmd(seg: Segment, out: Path, total: float, audio_seconds: Optional[float]) -> List[str]:
+    """One slide's sound as lossless 48 kHz mono PCM of exactly `total` seconds.
+
+    Kept lossless on purpose: the AAC encoder runs once over the joined track (see mux_cmd). Encoding
+    each slide separately put one AAC priming frame (21 ms) at every join, so the voice crept 0.02 s
+    later per slide (1.2 s by slide 60).
+    """
+    if seg.wav is None:
+        src = ["-f", "lavfi", "-i", "anullsrc=r=%d:cl=mono" % SAMPLE_RATE]
+        af: List[str] = []
+    else:
+        # whole_dur pads the audio to exactly `total` on every ffmpeg version; a bare "apad" plus "-t"
+        # only pads on ffmpeg 7+ (Debian's 5.1 stopped at the end of the speech).
+        chain = "aresample=%d,adelay=500:all=1,apad=whole_dur=%.6f,afade=t=in:st=0:d=0.03" % (SAMPLE_RATE, total)
+        if audio_seconds is not None:
+            chain += ",afade=t=out:st=%s:d=0.03" % _fmt(total - FADE_SECONDS)
+        src = ["-i", str(seg.wav)]
+        af = ["-af", chain]
+    return (
+        ["ffmpeg", "-y", "-nostdin"] + src + af
+        + ["-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", "-t", "%.6f" % total, str(out)]
+    )
+
+
+def mux_cmd(video_list: Path, audio_list: Path, out: Path) -> List[str]:
+    """Join the silent clips and the PCM clips, and encode AAC once for the whole track."""
+    return [
+        "ffmpeg", "-y", "-nostdin",
+        "-f", "concat", "-safe", "0", "-i", str(video_list),
+        "-f", "concat", "-safe", "0", "-i", str(audio_list),
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", str(SAMPLE_RATE), "-ac", "1",
+        "-movflags", "+faststart", str(out),
+    ]
 
 
 def ffprobe_duration(path: Path) -> float:
@@ -95,13 +120,23 @@ def assemble_video(
     work_dir = Path(work_dir)
     work_dir.mkdir(parents=True, exist_ok=True)
     nice = nice_prefix()
-    parts = []
+    clips: List[Path] = []
+    sounds: List[Path] = []
     for i, seg in enumerate(segments, 1):
-        part = work_dir / ("seg_%03d.mp4" % i)
-        secs = probe(seg.wav) if seg.wav is not None else None
-        run(nice + segment_cmd(seg, part, audio_seconds=secs), check=True, timeout=TIMEOUT)
-        parts.append(part)
-    list_file = work_dir / "concat.txt"
-    list_file.write_text("".join("file '%s'\n" % p.resolve() for p in parts), encoding="utf-8")
-    run(nice + concat_cmd(list_file, Path(out)), check=True, timeout=TIMEOUT)
+        clip = work_dir / ("seg_%03d.mp4" % i)
+        sound = work_dir / ("seg_%03d.wav" % i)
+        if seg.wav is None:
+            total, secs = silent_total_seconds(), None
+        else:
+            secs = probe(seg.wav)
+            total = segment_total_seconds(secs)
+        run(nice + segment_video_cmd(seg, clip, total), check=True, timeout=TIMEOUT)
+        run(nice + segment_audio_cmd(seg, sound, total, secs), check=True, timeout=TIMEOUT)
+        clips.append(clip)
+        sounds.append(sound)
+    video_list = work_dir / "video.txt"
+    audio_list = work_dir / "audio.txt"
+    video_list.write_text("".join("file '%s'\n" % p.resolve() for p in clips), encoding="utf-8")
+    audio_list.write_text("".join("file '%s'\n" % p.resolve() for p in sounds), encoding="utf-8")
+    run(nice + mux_cmd(video_list, audio_list, Path(out)), check=True, timeout=TIMEOUT)
     return Path(out)
