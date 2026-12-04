@@ -17,8 +17,24 @@ _RULES = """당신은 IT 교육 강사입니다. 이 슬라이드 한 장을 수
 - "이 슬라이드는" 같은 표현으로 시작하지 말 것
 - 슬라이드에 없는 사실을 지어내지 말 것. 표의 수치는 빠짐없이 다루세요
 - 그림의 글자가 깨져 보이면 원문 텍스트를 따르세요
-- 노트가 있으면 노트를 우선 반영하세요
+- 노트가 있으면 노트를 우선 반영하세요. 단, "강사 노트에 나와 있듯이"처럼 노트나 슬라이드를 언급하지 말고 내용만 말하세요
+- 마크다운과 백틱(`), 별표, 제목·목록 기호는 쓰지 말 것. 코드, 명령어, 파일 경로는 읽는 말로 풀어 쓰거나 생략하세요
+- URL과 이메일 주소는 읽지 말고 "화면에 표시된 주소"처럼 말로 대신하세요
+- 수식 기호나 LaTeX는 쓰지 말고 말로 풀어 쓰세요
 - 대본 내용만 출력 (제목, 머리말, 따옴표, 목록 기호 없이)"""
+
+
+_LINE_MARK = re.compile(r"^\s*(?:#{1,6}\s+|[-*\u2022]\s+)")
+
+
+def clean_script(text: str) -> str:
+    """Drop markdown marks the model sometimes adds anyway, so reviewers and the voice see plain text."""
+    lines = []
+    for line in text.splitlines():
+        line = _LINE_MARK.sub("", line)
+        line = re.sub(r"`+|\*+", "", line).strip()
+        lines.append(line)
+    return "\n".join(lines).strip()
 
 
 def build_prompt(slide: SlideText, prev_title: str, next_title: str) -> str:
@@ -74,4 +90,5 @@ class OllamaClient:
 
 def write_script(png: Path, slide: SlideText, prev_title: str, next_title: str,
                  client: OllamaClient) -> str:
-    return client.chat(build_prompt(slide, prev_title, next_title), Path(png).read_bytes())
+    raw = client.chat(build_prompt(slide, prev_title, next_title), Path(png).read_bytes())
+    return clean_script(raw)
