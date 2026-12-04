@@ -11,6 +11,12 @@ from core.lecture.pipeline import LectureDeps, RenderRejected, prepare_job, rend
 from core.lecture.slides import SlideText
 
 
+@pytest.fixture(autouse=True)
+def no_real_sleep(monkeypatch):
+    from core.lecture import pipeline
+    monkeypatch.setattr(pipeline, "_sleep", lambda s: None)
+
+
 class FakeSynth:
     def __init__(self, fail=False):
         self.calls = []
@@ -285,11 +291,40 @@ def test_render_records_which_slide_failed(tmp_path):
     assert store.get(jid).error_slide is None
 
 
-def test_render_does_not_retry_when_the_voice_service_is_unreachable(tmp_path):
+def test_render_waits_and_retries_while_the_voice_service_warms_up(tmp_path, monkeypatch):
+    from core.lecture import pipeline
+    waits = []
+    monkeypatch.setattr(pipeline, "_sleep", waits.append)
+
+    class WarmingSynth:
+        def __init__(self):
+            self.calls = 0
+
+        def synthesize(self, text):
+            self.calls += 1
+            if self.calls <= 2:
+                raise URLError("tts warming up")
+            return b"RIFFfake"
+
+    store, jid = new_job(tmp_path)
+    synth = WarmingSynth()
+    deps = make_deps(tmp_path, synth=synth)
+    prepare_job(store, jid, deps)
+    render_job(store, jid, ["하나", "둘", "셋"], deps)
+    assert store.get(jid).status == "done"
+    assert waits == [5, 10]
+
+
+def test_render_gives_up_when_the_voice_service_stays_unreachable(tmp_path, monkeypatch):
+    from core.lecture import pipeline
+    waits = []
+    monkeypatch.setattr(pipeline, "_sleep", waits.append)
     store, jid = new_job(tmp_path)
     synth = PickySynth(error=URLError("tts down"))
     deps = make_deps(tmp_path, synth=synth)
     prepare_job(store, jid, deps)
     render_job(store, jid, ["★ 하나", "둘", "셋"], deps)
-    assert synth.calls == ["★ 하나"]
-    assert store.get(jid).error_slide == 1 and store.get(jid).error_code == "tts_failed"
+    assert synth.calls == ["★ 하나"] * 4
+    assert waits == [5, 10, 20]
+    job = store.get(jid)
+    assert job.status == "failed" and job.error_code == "tts_failed" and job.error_slide == 1

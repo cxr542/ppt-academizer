@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import logging
 import threading
+import time
 import urllib.error
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,8 @@ from core.lecture.video import Segment, assemble_video
 log = logging.getLogger("ppt-academizer.lecture")
 _RENDER_LOCK = threading.Lock()
 _RETRYABLE = ('tts_failed', 'render_failed')  # slides intact; only synthesis/assembly failed
+_TTS_RETRY_WAITS = (5, 10, 20)  # seconds; the voice model can still be warming up after a restart
+_sleep = time.sleep
 
 
 class RenderRejected(Exception):
@@ -102,16 +105,29 @@ def prepare_job(store: JobStore, job_id: str, deps: LectureDeps) -> None:
 
 
 def _synthesize_slide(deps: LectureDeps, script: str) -> bytes:
-    """One slide's voice. If the service rejects the text (HTTP error), retry once with plain text."""
+    """One slide's voice.
+
+    - The service rejects the text (HTTP error): retry once with plain text.
+    - The service is unreachable or times out (e.g. the model is still loading after a restart):
+      wait and retry a few times before giving up.
+    """
     text = to_speech_text(script, deps.pronunciation)
-    try:
-        return deps.synthesizer.synthesize(text)
-    except urllib.error.HTTPError:
-        plain = plain_speech_text(text)
-        if not plain or plain == text:
-            raise
-        log.warning("voice service rejected a slide; retrying with plain text")
-        return deps.synthesizer.synthesize(plain)
+    waits = list(_TTS_RETRY_WAITS)
+    while True:
+        try:
+            return deps.synthesizer.synthesize(text)
+        except urllib.error.HTTPError:
+            plain = plain_speech_text(text)
+            if not plain or plain == text:
+                raise
+            log.warning("voice service rejected a slide; retrying with plain text")
+            return deps.synthesizer.synthesize(plain)
+        except OSError:  # URLError, connection refused, timeouts
+            if not waits:
+                raise
+            wait = waits.pop(0)
+            log.warning("voice service not ready; retrying in %ss", wait)
+            _sleep(wait)
 
 
 def start_render(store: JobStore, job_id: str, scripts: List[str]) -> None:
