@@ -235,3 +235,61 @@ def test_start_render_does_not_retry_other_failures(tmp_path):
         store.save(job)
         with pytest.raises(RenderRejected):
             start_render(store, jid, [])
+
+
+# --- one slide the voice model rejects must not sink the whole job (2026-12-04) ------------------
+
+class PickySynth:
+    """Rejects text containing a bad character the way the voice service does (HTTP 500)."""
+
+    def __init__(self, bad="★", error=None):
+        self.bad, self.calls, self.error = bad, [], error
+
+    def synthesize(self, text):
+        self.calls.append(text)
+        if self.bad in text:
+            from urllib.error import HTTPError
+            raise self.error or HTTPError("http://tts/synthesize", 500, "boom", {}, None)
+        return b"RIFFfake"
+
+
+def test_render_retries_a_rejected_slide_with_plain_text(tmp_path):
+    store, jid = new_job(tmp_path)
+    synth = PickySynth()
+    deps = make_deps(tmp_path, synth=synth)
+    prepare_job(store, jid, deps)
+    render_job(store, jid, ["좋아요 ★ 끝", "둘째", "셋째"], deps)
+    assert store.get(jid).status == "done"
+    assert synth.calls[:2] == ["좋아요 ★ 끝", "좋아요 끝"]
+
+
+def test_render_records_which_slide_failed(tmp_path):
+    store, jid = new_job(tmp_path)
+
+    class AlwaysBadSecond(PickySynth):
+        def synthesize(self, text):
+            from urllib.error import HTTPError
+            self.calls.append(text)
+            if text.startswith("둘째"):
+                raise HTTPError("http://tts/synthesize", 500, "boom", {}, None)
+            return b"RIFFfake"
+
+    deps = make_deps(tmp_path, synth=AlwaysBadSecond())
+    prepare_job(store, jid, deps)
+    render_job(store, jid, ["첫째", "둘째", "셋째"], deps)
+    job = store.get(jid)
+    assert job.status == "failed" and job.error_code == "tts_failed"
+    assert job.error_slide == 2
+    assert job.to_public()["error_slide"] == 2
+    start_render(store, jid, ["첫째", "둘째 수정", "셋째"])
+    assert store.get(jid).error_slide is None
+
+
+def test_render_does_not_retry_when_the_voice_service_is_unreachable(tmp_path):
+    store, jid = new_job(tmp_path)
+    synth = PickySynth(error=URLError("tts down"))
+    deps = make_deps(tmp_path, synth=synth)
+    prepare_job(store, jid, deps)
+    render_job(store, jid, ["★ 하나", "둘", "셋"], deps)
+    assert synth.calls == ["★ 하나"]
+    assert store.get(jid).error_slide == 1 and store.get(jid).error_code == "tts_failed"
