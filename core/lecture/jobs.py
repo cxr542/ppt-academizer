@@ -31,6 +31,7 @@ class Job:
     error_code: Optional[str]
     created_at: float
     dir: Path
+    error_slide: Optional[int] = None  # 1-based slide the voice or script step stopped on
 
     def to_public(self) -> dict:
         return {
@@ -39,6 +40,7 @@ class Job:
             "progress": self.progress,
             "slides": self.slides,
             "error_code": self.error_code,
+            "error_slide": self.error_slide,
         }
 
 
@@ -68,13 +70,15 @@ class JobStore:
             data = json.loads((d / "job.json").read_text(encoding="utf-8"))
             return Job(id=job_id, status=data["status"], progress=float(data["progress"]),
                        slides=list(data["slides"]), error_code=data.get("error_code"),
-                       created_at=float(data["created_at"]), dir=d)
+                       created_at=float(data["created_at"]), dir=d,
+                       error_slide=data.get("error_slide"))
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
     def save(self, job: Job) -> None:
         data = {"status": job.status, "progress": job.progress, "slides": job.slides,
-                "error_code": job.error_code, "created_at": job.created_at}
+                "error_code": job.error_code, "created_at": job.created_at,
+                "error_slide": job.error_slide}
         tmp = job.dir / ("job.json.%s.tmp" % uuid.uuid4().hex[:8])
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         os.replace(str(tmp), str(job.dir / "job.json"))

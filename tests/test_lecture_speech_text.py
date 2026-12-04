@@ -54,3 +54,45 @@ def test_dictionary_respects_english_word_boundaries():
     assert to_speech_text("RAPID 개발", entries) == "알에이피아이디 개발"
     assert to_speech_text("AIOps와 FinOps", entries) == "에이아이옵스와 핀옵스"
     assert to_speech_text("CMP를 도입", entries) == "씨엠피를 도입"
+
+
+# --- symbols the voice model cannot read (CMP/k8s test decks, 2026-12-04) -------------------------
+
+def test_markdown_backticks_and_emphasis_are_dropped():
+    entries = load_pronunciation()
+    assert to_speech_text("`index.html` 같은 파일과 **중요한** 설정", entries) == "index.html 같은 파일과 중요한 설정"
+
+
+def test_code_symbols_become_spaces():
+    entries = load_pronunciation()
+    out = to_speech_text("네임스페이스: lab_nginx, key=value (예: a+b) [옵션] {값} <태그> #1 a|b", entries)
+    for ch in "`:=_()[]{}<>#|+":
+        assert ch not in out
+    assert "lab nginx" in out and "key value" in out
+
+
+def test_slash_between_words_and_fractions():
+    entries = load_pronunciation()
+    assert to_speech_text("Running/Ready 1/1 상태", entries) == "Running Ready 일 분의 일 상태"
+    assert to_speech_text("3/4 지점", entries) == "사 분의 삼 지점"
+    assert to_speech_text("단원별 O/X 퀴즈", entries) == "단원별 오 엑스 퀴즈"
+
+
+def test_urls_emails_and_formulas_are_not_read_out():
+    entries = load_pronunciation()
+    assert to_speech_text("주소는 https://example.com/a/b.png입니다.", entries) == "주소는 화면에 표시된 주소입니다."
+    assert to_speech_text("링크 https://x.io/y?z=1.", entries) == "링크 화면에 표시된 주소."
+    assert to_speech_text("www.clickittech.com에서 가져온", entries) == "화면에 표시된 주소에서 가져온"
+    assert to_speech_text("문의는 (analytics@ms-openinfra.com)로", entries) == "문의는 화면에 표시된 메일 주소 로"
+    assert to_speech_text("공식 $\\lfloor N/2 \\rfloor + 1$ 으로", entries) == "공식 화면에 표시된 수식 으로"
+
+
+def test_plain_text_and_numbers_are_unchanged():
+    entries = load_pronunciation()
+    assert to_speech_text("20~30% 절감, 5분 걸려요. 좋습니다!", entries) == "이십에서 삼십 퍼센트 절감, 오 분 걸려요. 좋습니다!"
+    assert to_speech_text("기술·개발 직군", entries) == "기술·개발 직군"
+
+
+def test_plain_fallback_keeps_only_safe_characters():
+    from core.lecture.speech_text import plain_speech_text
+    assert plain_speech_text("가나다 ABC 123, 좋아요! ★ ♪ … 끝.") == "가나다 ABC 123, 좋아요! 끝."

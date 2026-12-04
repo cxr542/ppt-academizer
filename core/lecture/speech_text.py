@@ -128,5 +128,53 @@ def read_numbers(text: str) -> str:
     return _NUM_UNIT_RE.sub(_num_unit_sub, _RANGE_RE.sub(_range_sub, text))
 
 
+# --- symbols the voice model cannot read -------------------------------------------------------
+# MeloTTS stops with an error on markdown/code symbols (backticks, "/", ...). Slide scripts that
+# explain code or list image sources contain them, so they are turned into speakable text here.
+
+_URL_RE = re.compile(r"(?:https?://|www\.)[\x21-\x7e]+")
+_URL_TAIL = ".,;:!?)]}'\""
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+_FORMULA_RE = re.compile(r"\$[^$]{1,200}\$")
+_FRACTION_RE = re.compile(r"(?<![\w/])(\d{1,3})/(\d{1,3})(?![\w/])")
+_DROPPED = re.compile(r"[`*]")
+_SPACED = re.compile(r"[/:=;()\[\]{}<>@#$^&+|\\_]")
+_SAFE_ONLY = re.compile(r"[^0-9A-Za-z가-힣\s.,!?%~'\"-]")
+
+
+def _url_sub(m) -> str:
+    url = m.group(0)
+    tail = ""
+    while url and url[-1] in _URL_TAIL:
+        tail = url[-1] + tail
+        url = url[:-1]
+    return "화면에 표시된 주소" + tail
+
+
+def replace_unreadable(text: str) -> str:
+    """Web addresses, e-mail addresses and formulas are shown on screen; do not read them out."""
+    text = _URL_RE.sub(_url_sub, text)
+    text = _EMAIL_RE.sub("화면에 표시된 메일 주소", text)
+    return _FORMULA_RE.sub("화면에 표시된 수식", text)
+
+
+def _fraction_sub(m) -> str:
+    a, b = _read_number(m.group(1)), _read_number(m.group(2))
+    return "%s 분의 %s" % (b, a)
+
+
+def strip_symbols(text: str) -> str:
+    """Remove markdown marks and turn code symbols into spaces (after fractions are read)."""
+    text = _FRACTION_RE.sub(_fraction_sub, text)
+    text = _SPACED.sub(" ", _DROPPED.sub("", text))
+    return re.sub(r"[ \t]{2,}", " ", text).strip()
+
+
+def plain_speech_text(text: str) -> str:
+    """Last-resort text for a retry: Korean, ASCII letters, digits and basic punctuation only."""
+    return re.sub(r"[ \t]{2,}", " ", _SAFE_ONLY.sub(" ", text)).strip()
+
+
 def to_speech_text(script: str, entries: List[Tuple[str, str]]) -> str:
-    return read_numbers(spell_acronyms(apply_pronunciation(script, entries)))
+    text = apply_pronunciation(replace_unreadable(script), entries)
+    return read_numbers(spell_acronyms(strip_symbols(text)))

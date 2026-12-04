@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import logging
 import threading
+import urllib.error
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
@@ -12,7 +13,7 @@ from typing import Callable, List, Optional, Tuple
 from core.lecture.jobs import Job, JobStore
 from core.lecture.script_writer import OllamaClient, write_script
 from core.lecture.slides import SlideText, extract_slide_texts, render_slide_pngs
-from core.lecture.speech_text import load_pronunciation, to_speech_text
+from core.lecture.speech_text import load_pronunciation, plain_speech_text, to_speech_text
 from core.lecture.tts_client import HttpSynthesizer, Synthesizer
 from core.lecture.video import Segment, assemble_video
 
@@ -49,10 +50,11 @@ class LectureDeps:
         )
 
 
-def _fail(store: JobStore, job: Job, code: str, msg: str) -> None:
+def _fail(store: JobStore, job: Job, code: str, msg: str, slide: Optional[int] = None) -> None:
     log.exception(msg)
     job.status = "failed"
     job.error_code = code
+    job.error_slide = slide
     try:
         store.save(job)
     except Exception:
@@ -88,7 +90,8 @@ def prepare_job(store: JobStore, job_id: str, deps: LectureDeps) -> None:
                 job.progress = (i + 1) / total
                 store.save(job)
         except Exception:
-            _fail(store, job, "script_failed", "lecture script failed (job %s)" % job_id)
+            _fail(store, job, "script_failed", "lecture script failed (job %s)" % job_id,
+                  slide=len(slides) + 1)
             return
         job.slides = slides
         job.status = "scripts_ready"
@@ -96,6 +99,19 @@ def prepare_job(store: JobStore, job_id: str, deps: LectureDeps) -> None:
         store.save(job)
     except Exception:
         _fail(store, job, "convert_failed", "lecture prepare crashed (job %s)" % job_id)
+
+
+def _synthesize_slide(deps: LectureDeps, script: str) -> bytes:
+    """One slide's voice. If the service rejects the text (HTTP error), retry once with plain text."""
+    text = to_speech_text(script, deps.pronunciation)
+    try:
+        return deps.synthesizer.synthesize(text)
+    except urllib.error.HTTPError:
+        plain = plain_speech_text(text)
+        if not plain or plain == text:
+            raise
+        log.warning("voice service rejected a slide; retrying with plain text")
+        return deps.synthesizer.synthesize(plain)
 
 
 def start_render(store: JobStore, job_id: str, scripts: List[str]) -> None:
@@ -111,6 +127,7 @@ def start_render(store: JobStore, job_id: str, scripts: List[str]) -> None:
             slide["script"] = script
         job.status = "rendering"
         job.error_code = None
+        job.error_slide = None
         job.progress = 0.0
         store.save(job)
 
@@ -127,20 +144,23 @@ def render_job(store: JobStore, job_id: str, scripts: List[str], deps: LectureDe
         audio_dir = job.dir / "audio"
         audio_dir.mkdir(exist_ok=True)
         segments = []
+        slide_no = 0
         try:
             for i, script in enumerate(scripts, 1):
+                slide_no = i
                 png = job.dir / "slides" / ("%02d.png" % i)
                 if script.strip() == "":
                     segments.append(Segment(png, None))
                 else:
-                    wav_bytes = deps.synthesizer.synthesize(to_speech_text(script, deps.pronunciation))
+                    wav_bytes = _synthesize_slide(deps, script)
                     wav = audio_dir / ("%02d.wav" % i)
                     wav.write_bytes(wav_bytes)
                     segments.append(Segment(png, wav))
                 job.progress = 0.9 * i / total
                 store.save(job)
         except Exception:
-            _fail(store, job, "tts_failed", "lecture tts failed (job %s)" % job_id)
+            _fail(store, job, "tts_failed", "lecture tts failed (job %s, slide %d)" % (job_id, slide_no),
+                  slide=slide_no)
             return
         try:
             deps.assemble(segments, job.dir / "lecture.mp4", job.dir / "work")

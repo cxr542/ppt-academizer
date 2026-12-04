@@ -19,7 +19,7 @@ def test_prompt_carries_source_text_and_rules():
 
 def test_prompt_puts_notes_first():
     p = build_prompt(SlideText(2, "t", "본문", "강사 노트"), "", "")
-    assert p.index("강사 노트") < p.index("본문")
+    assert p.index("[강사 노트]") < p.index("[슬라이드 원문 텍스트]")
     assert "노트를 우선" in p
 
 
@@ -80,3 +80,31 @@ def test_write_script_reads_png_and_prompts(tmp_path):
 
     out = write_script(png, SlideText(1, "제목", "본문", ""), "", "다음", Fake())
     assert out == "결과" and calls["img"] == b"IMG" and "본문" in calls["prompt"]
+
+
+# --- script prompt and cleanup (k8s / CONTRABASS test decks, 2026-12-04) ----------------------
+
+def test_prompt_forbids_markup_notes_and_unspeakable_things():
+    p = build_prompt(SlideText(1, "t", "본문", ""), "", "")
+    assert "백틱" in p and "마크다운" in p
+    assert "URL" in p and "이메일" in p
+    assert "수식 기호" in p
+    assert "강사 노트" in p and "언급" in p
+
+
+def test_clean_script_drops_markdown_marks():
+    from core.lecture.script_writer import clean_script
+    raw = "## 제목\n- **핵심**은 `index.html` 입니다.\n* 둘째 문장입니다."
+    assert clean_script(raw) == "제목\n핵심은 index.html 입니다.\n둘째 문장입니다."
+    assert clean_script("평범한 대본입니다.") == "평범한 대본입니다."
+
+
+def test_write_script_returns_cleaned_text(tmp_path):
+    png = tmp_path / "s.png"
+    png.write_bytes(b"IMG")
+
+    class Fake:
+        def chat(self, prompt, image_png):
+            return "**중요** `nginx` 설정입니다."
+
+    assert write_script(png, SlideText(1, "t", "x", ""), "", "", Fake()) == "중요 nginx 설정입니다."
