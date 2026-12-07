@@ -87,6 +87,28 @@ def test_urls_emails_and_formulas_are_not_read_out():
     assert to_speech_text("공식 $\\lfloor N/2 \\rfloor + 1$ 으로", entries) == "공식 화면에 표시된 수식 으로"
 
 
+def test_bare_domains_are_not_read_out():
+    entries = load_pronunciation()
+    assert to_speech_text("medium.com에서 가져온 이미지", entries) == "화면에 표시된 주소에서 가져온 이미지"
+    assert to_speech_text("clickittech.com과 docs.k8s.io 참고", entries) == "화면에 표시된 주소과 화면에 표시된 주소 참고"
+    assert to_speech_text("출처는 example.co.kr입니다.", entries) == "출처는 화면에 표시된 주소입니다."
+
+
+def test_filenames_and_versions_are_not_mistaken_for_domains():
+    entries = load_pronunciation()
+    assert to_speech_text("Node.js와 index.html 파일", entries) == "Node.js와 index.html 파일"
+    assert "화면에 표시된" not in to_speech_text("버전 v1.9.2 와 app.py", entries)
+
+
+def test_address_announcement_is_not_said_twice():
+    entries = load_pronunciation()
+    assert (
+        to_speech_text("화면에 표시된 주소인 www.clickittech.com에서 가져왔습니다.", entries)
+        == "화면에 표시된 주소에서 가져왔습니다."
+    )
+    assert to_speech_text("원본 주소는 화면에 표시된 주소입니다.", entries) == "원본 주소는 화면에 표시된 주소입니다."
+
+
 def test_plain_text_and_numbers_are_unchanged():
     entries = load_pronunciation()
     assert to_speech_text("20~30% 절감, 5분 걸려요. 좋습니다!", entries) == "이십에서 삼십 퍼센트 절감, 오 분 걸려요. 좋습니다!"
