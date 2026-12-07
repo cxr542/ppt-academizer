@@ -135,6 +135,9 @@ def read_numbers(text: str) -> str:
 _URL_RE = re.compile(r"(?:https?://|www\.)[\x21-\x7e]+")
 _URL_TAIL = ".,;:!?)]}'\""
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+_DOMAIN_TLDS = "com|net|org|io|kr|dev|ai|app|me|edu|gov|info|biz|cloud"
+_DOMAIN_RE = re.compile(r"(?<![\w@.-])(?:[A-Za-z0-9-]+\.)+(?:%s)(?![A-Za-z0-9-])" % _DOMAIN_TLDS, re.IGNORECASE)
+_ADDRESS_TWICE_RE = re.compile(r"화면에 표시된 주소(?:인|은|는|이|가)? 화면에 표시된 주소")
 _FORMULA_RE = re.compile(r"\$[^$]{1,200}\$")
 _FRACTION_RE = re.compile(r"(?<![\w/])(\d{1,3})/(\d{1,3})(?![\w/])")
 _DROPPED = re.compile(r"[`*]")
@@ -152,9 +155,11 @@ def _url_sub(m) -> str:
 
 
 def replace_unreadable(text: str) -> str:
-    """Web addresses, e-mail addresses and formulas are shown on screen; do not read them out."""
+    """Web addresses (with or without http/www), e-mail addresses and formulas are shown on screen; do not read them out."""
     text = _URL_RE.sub(_url_sub, text)
     text = _EMAIL_RE.sub("화면에 표시된 메일 주소", text)
+    text = _DOMAIN_RE.sub("화면에 표시된 주소", text)
+    text = _ADDRESS_TWICE_RE.sub("화면에 표시된 주소", text)
     return _FORMULA_RE.sub("화면에 표시된 수식", text)
 
 
