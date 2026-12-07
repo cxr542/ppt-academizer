@@ -124,7 +124,28 @@ def _num_unit_sub(m) -> str:
     return "%s %s" % (n, _unit_word(m.group(2)))
 
 
+_DOT_DATE_RE = re.compile(r"(?<![\d.])(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.?(?![\d.])")
+# "100억", "3,000만", "1.5조": the magnitude word is part of the number, so it is read together with it.
+_MAGNITUDE_RE = re.compile(r"(%s)\s*([만억조])" % _NUM)
+
+
+def _dot_date_sub(m) -> str:
+    y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    if not (1 <= mo <= 12 and 1 <= d <= 31):
+        return m.group(0)
+    return "%d년 %d월 %d일" % (y, mo, d)
+
+
+def _magnitude_sub(m) -> str:
+    n = _read_number(m.group(1))
+    if n is None:
+        return m.group(0)
+    return n + m.group(2)
+
+
 def read_numbers(text: str) -> str:
+    text = _DOT_DATE_RE.sub(_dot_date_sub, text)
+    text = _MAGNITUDE_RE.sub(_magnitude_sub, text)
     return _NUM_UNIT_RE.sub(_num_unit_sub, _RANGE_RE.sub(_range_sub, text))
 
 
