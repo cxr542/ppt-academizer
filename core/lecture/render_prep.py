@@ -14,6 +14,11 @@ Two LibreOffice gaps seen on real decks (CMP 핵심기술, 2026-12-01):
    LibreOffice entirely. We turn such placeholders into plain shapes that carry the
    layout's position, body and text style.
 
+4. Text box slack. The Korean/Latin fallback fonts on the server are a little wider than
+   PowerPoint's, so a line that just fits in PowerPoint wraps in LibreOffice and spills over
+   the box below it (an e-mail address cut at its hyphen on a closing slide, 2026-12-07).
+   Plain text boxes (no fill, no outline) get 8% more width, keeping their alignment anchor.
+
 Only the render copy is changed; text extraction keeps reading the original deck.
 """
 
@@ -180,6 +185,54 @@ def _rels_target(z: zipfile.ZipFile, part: str, rel_type_suffix: str) -> Optiona
     return None
 
 
+TEXTBOX_SLACK = 1.08
+_BOX_FILLS = ("solidFill", "gradFill", "blipFill", "pattFill", "grpFill")
+
+
+def _is_plain_textbox(sp) -> bool:
+    if sp.find("./p:nvSpPr/p:cNvSpPr", NS) is None or sp.find("./p:nvSpPr/p:cNvSpPr", NS).get("txBox") != "1":
+        return False
+    sppr = sp.find("./p:spPr", NS)
+    body = sp.find("./p:txBody/a:bodyPr", NS)
+    if sppr is None or body is None or body.get("wrap", "square") != "square" or body.get("vert", "horz") != "horz":
+        return False
+    xfrm = sppr.find("./a:xfrm", NS)
+    if xfrm is None or xfrm.get("rot") or xfrm.find("./a:off", NS) is None or xfrm.find("./a:ext", NS) is None:
+        return False
+    if any(sppr.find("./a:%s" % f, NS) is not None for f in _BOX_FILLS):
+        return False
+    ln = sppr.find("./a:ln", NS)
+    if ln is not None and any(ln.find("./a:%s" % f, NS) is not None for f in _BOX_FILLS):
+        return False
+    return any((t.text or "").strip() for t in sp.iterfind(".//a:t", NS))
+
+
+def add_textbox_slack(xml: str, ratio: float = TEXTBOX_SLACK) -> str:
+    """Widen plain text boxes by ``ratio`` so wider fallback fonts do not wrap lines PowerPoint keeps."""
+    if 'txBox="1"' not in xml:
+        return xml
+    root = etree.fromstring(xml.encode("utf-8"), _PARSER)
+    changed = False
+    for sp in root.iterfind(".//p:sp", NS):
+        if not _is_plain_textbox(sp):
+            continue
+        xfrm = sp.find("./p:spPr/a:xfrm", NS)
+        off, ext = xfrm.find("./a:off", NS), xfrm.find("./a:ext", NS)
+        x, cx = int(off.get("x")), int(ext.get("cx"))
+        grow = int(round(cx * ratio)) - cx
+        algn = sp.find("./p:txBody/a:p/a:pPr", NS)
+        algn = algn.get("algn", "l") if algn is not None else "l"
+        ext.set("cx", str(cx + grow))
+        if algn == "ctr":
+            off.set("x", str(x - grow // 2))
+        elif algn == "r":
+            off.set("x", str(x - grow))
+        changed = True
+    if not changed:
+        return xml
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True).decode("utf-8")
+
+
 def _write_fixed_copy(src: Path, dst: Path) -> None:
     with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
         names = set(zin.namelist())
@@ -203,6 +256,11 @@ def _write_fixed_copy(src: Path, dst: Path) -> None:
                                  "ppt/slideMasters/slideMaster")) and name.endswith(".xml"):
                 try:
                     data = strip_invisible_text_outlines(data.decode("utf-8")).encode("utf-8")
+                except etree.XMLSyntaxError:
+                    pass
+            if name.startswith("ppt/slides/slide") and name.endswith(".xml"):
+                try:
+                    data = add_textbox_slack(data.decode("utf-8")).encode("utf-8")
                 except etree.XMLSyntaxError:
                     pass
             zout.writestr(copy.copy(info), data)
