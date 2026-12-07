@@ -118,3 +118,10 @@ def test_plain_text_and_numbers_are_unchanged():
 def test_plain_fallback_keeps_only_safe_characters():
     from core.lecture.speech_text import plain_speech_text
     assert plain_speech_text("가나다 ABC 123, 좋아요! ★ ♪ … 끝.") == "가나다 ABC 123, 좋아요! 끝."
+
+
+def test_pronunciation_ms_reads_as_microsoft_but_not_ms_units_or_longer_words():
+    entries = load_pronunciation()
+    assert apply_pronunciation("MS는 오픈인프라에", entries) == "마이크로소프트는 오픈인프라에"
+    assert apply_pronunciation("응답 20ms 이하", entries) == "응답 20ms 이하"
+    assert apply_pronunciation("MSSQL과 AMS", entries) == "MSSQL과 AMS"
