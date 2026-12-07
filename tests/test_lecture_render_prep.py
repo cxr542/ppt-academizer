@@ -159,3 +159,65 @@ def test_text_without_outlines_is_returned_unchanged():
     from core.lecture.render_prep import strip_invisible_text_outlines
 
     assert strip_invisible_text_outlines(SLIDE) == SLIDE
+
+
+def _textbox(algn="l", cx=3000000, x=1000000, extra_sppr="", body='wrap="square"', txbox=' txBox="1"', rot=""):
+    return (
+        f'<p:sp><p:nvSpPr><p:cNvPr id="2" name="t"/><p:cNvSpPr{txbox}/><p:nvPr/></p:nvSpPr>'
+        f'<p:spPr><a:xfrm{rot}><a:off x="{x}" y="500000"/><a:ext cx="{cx}" cy="300000"/></a:xfrm>'
+        f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{extra_sppr}</p:spPr>'
+        f'<p:txBody><a:bodyPr {body}/><a:p><a:pPr algn="{algn}"/><a:r><a:t>문의: a@b.com</a:t></a:r></a:p></p:txBody></p:sp>'
+    )
+
+
+def _xfrm(xml):
+    import re
+    m = re.search(r'<a:off x="(\d+)" y="\d+"/><a:ext cx="(\d+)"', xml)
+    return int(m.group(1)), int(m.group(2))
+
+
+def test_textbox_slack_widens_left_aligned_box_to_the_right():
+    from core.lecture.render_prep import add_textbox_slack
+
+    x, cx = _xfrm(add_textbox_slack(f'<p:sld {NS}>{_textbox("l")}</p:sld>'))
+    assert x == 1000000 and cx == 3240000  # +8%, left edge fixed
+
+
+def test_textbox_slack_keeps_center_and_right_anchors():
+    from core.lecture.render_prep import add_textbox_slack
+
+    x, cx = _xfrm(add_textbox_slack(f'<p:sld {NS}>{_textbox("ctr")}</p:sld>'))
+    assert cx == 3240000 and x + cx / 2 == 1000000 + 3000000 / 2  # same center
+    x, cx = _xfrm(add_textbox_slack(f'<p:sld {NS}>{_textbox("r")}</p:sld>'))
+    assert cx == 3240000 and x + cx == 1000000 + 3000000  # same right edge
+
+
+def test_textbox_slack_leaves_other_shapes_alone():
+    from core.lecture.render_prep import add_textbox_slack
+
+    for shape in (
+        _textbox(extra_sppr='<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>'),  # filled card
+        _textbox(extra_sppr='<a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:ln>'),  # outlined
+        _textbox(txbox=""),  # not a plain text box
+        _textbox(rot=' rot="5400000"'),  # rotated
+        _textbox(body='wrap="none"'),  # does not wrap
+        _textbox(body='wrap="square" vert="vert270"'),  # vertical text
+    ):
+        xml = f'<p:sld {NS}>{shape}</p:sld>'
+        assert add_textbox_slack(xml) == xml
+
+
+def test_textbox_slack_still_widens_a_transparent_box():
+    from core.lecture.render_prep import add_textbox_slack
+
+    shape = _textbox(extra_sppr='<a:noFill/><a:ln><a:noFill/></a:ln>')
+    assert _xfrm(add_textbox_slack(f'<p:sld {NS}>{shape}</p:sld>'))[1] == 3240000
+
+
+def test_prepare_render_copy_gives_text_boxes_slack(tmp_path):
+    src = tmp_path / "deck.pptx"
+    with zipfile.ZipFile(src, "w") as z:
+        z.writestr("ppt/slides/slide1.xml", f'<p:sld {NS}>{_textbox("l")}</p:sld>')
+    copy_path, _ = prepare_render_copy(src, tmp_path / "work")
+    with zipfile.ZipFile(copy_path) as z:
+        assert _xfrm(z.read("ppt/slides/slide1.xml").decode("utf-8"))[1] == 3240000
