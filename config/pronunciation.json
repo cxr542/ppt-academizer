@@ -54,5 +54,6 @@
   {"from": "LLM", "to": "엘엘엠"},
   {"from": "Load Balancer", "to": "로드 밸런서"},
   {"from": "Load Balancers", "to": "로드 밸런서"},
-  {"from": "O/X", "to": "오 엑스"}
+  {"from": "O/X", "to": "오 엑스"},
+  {"from": "MS", "to": "마이크로소프트"}
 ]
