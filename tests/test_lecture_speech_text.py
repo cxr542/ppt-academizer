@@ -125,3 +125,18 @@ def test_pronunciation_ms_reads_as_microsoft_but_not_ms_units_or_longer_words():
     assert apply_pronunciation("MS는 오픈인프라에", entries) == "마이크로소프트는 오픈인프라에"
     assert apply_pronunciation("응답 20ms 이하", entries) == "응답 20ms 이하"
     assert apply_pronunciation("MSSQL과 AMS", entries) == "MSSQL과 AMS"
+
+
+def test_read_numbers_reads_magnitude_words_with_the_number():
+    assert read_numbers("100억 원을 넘겼습니다") == "백억 원을 넘겼습니다"
+    assert read_numbers("매출 3,000만 원") == "매출 삼천만 원"
+    assert read_numbers("1.5조 규모") == "일 점 오조 규모"
+    assert read_numbers("10만 명") == "십만 명"
+
+
+def test_read_numbers_reads_dotted_dates_but_not_versions_or_ips():
+    assert read_numbers("2026. 01. 30") == "이천이십육 년 일 월 삼십 일"
+    assert read_numbers("2026.01.30 발표") == "이천이십육 년 일 월 삼십 일 발표"
+    assert read_numbers("v1.9.2 버전") == "v1.9.2 버전"
+    assert read_numbers("192.168.0.1") == "192.168.0.1"
+    assert read_numbers("2026. 13. 40") == "2026. 13. 40"
