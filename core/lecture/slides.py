@@ -21,6 +21,7 @@ class SlideText:
     title: str
     text: str
     notes: str
+    glossary: str = ""  # deck-wide terms, filled in by the pipeline
 
 
 def _para_text(para) -> str:

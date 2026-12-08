@@ -108,3 +108,31 @@ def test_write_script_returns_cleaned_text(tmp_path):
             return "**중요** `nginx` 설정입니다."
 
     assert write_script(png, SlideText(1, "t", "x", ""), "", "", Fake()) == "중요 nginx 설정입니다."
+
+
+def test_deck_glossary_lists_terms_seen_on_two_or_more_slides():
+    from core.lecture.script_writer import deck_glossary
+
+    texts = [
+        SlideText(1, "VMware 윈백 전략", "콘트라베이스 도입", ""),
+        SlideText(2, "시장", "윈백 매출 증가를 보여줍니다", ""),
+        SlideText(3, "콘트라베이스", "VMware 대안입니다", ""),
+    ]
+    terms = deck_glossary(texts).split(", ")
+    assert set(terms) >= {"VMware", "윈백", "콘트라베이스"}
+    assert "보여줍니다" not in terms and "시장" not in terms  # one slide, or a verb ending
+
+
+def test_deck_glossary_is_capped_and_empty_for_a_one_slide_deck():
+    from core.lecture.script_writer import GLOSSARY_MAX_TERMS, deck_glossary
+
+    assert deck_glossary([SlideText(1, "윈백", "윈백", "")]) == ""
+    word = ["용어%s" % chr(0xAC00 + i) for i in range(30)]
+    many = [SlideText(i, " ".join(word), "", "") for i in (1, 2)]
+    assert len(deck_glossary(many).split(", ")) == GLOSSARY_MAX_TERMS
+
+
+def test_prompt_carries_deck_glossary():
+    p = build_prompt(SlideText(5, "", "", "", glossary="윈백, 콘트라베이스"), "", "")
+    assert "[이 덱의 용어]" in p and "윈백, 콘트라베이스" in p
+    assert "[이 덱의 용어]" not in build_prompt(SlideText(5, "", "", ""), "", "")

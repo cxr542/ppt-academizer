@@ -16,7 +16,7 @@ _RULES = """당신은 IT 교육 강사입니다. 이 슬라이드 한 장을 수
 - 4~7문장, 말하듯 자연스럽게, 존댓말("~입니다", "~해요" 섞어도 됨)
 - "이 슬라이드는" 같은 표현으로 시작하지 말 것
 - 슬라이드에 없는 사실을 지어내지 말 것. 표의 수치는 빠짐없이 다루세요
-- 그림의 글자가 깨져 보이면 원문 텍스트를 따르세요
+- 그림의 글자가 깨져 보이면 원문 텍스트를 따르세요. 원문이 없으면 "이 덱의 용어" 목록의 표기를 따르세요
 - 노트가 있으면 노트를 우선 반영하세요. 단, "강사 노트에 나와 있듯이"처럼 노트나 슬라이드를 언급하지 말고 내용만 말하세요
 - 마크다운과 백틱(`), 별표, 제목·목록 기호는 쓰지 말 것. 코드, 명령어, 파일 경로는 읽는 말로 풀어 쓰거나 생략하세요
 - URL, 이메일 주소, 도메인 이름(예: example.com)은 글자로 쓰지 말고 "화면에 표시된 주소"라는 말로만 대신하세요. 주소를 풀어 쓰거나 말과 함께 적지 마세요
@@ -37,11 +37,35 @@ def clean_script(text: str) -> str:
     return "\n".join(lines).strip()
 
 
+_TERM_RE = re.compile(r"[가-힣]{2,}|[A-Za-z][A-Za-z0-9+#.\-]{1,}")
+# Korean words ending in a particle or verb ending are not terms worth listing.
+_NOT_TERM_END = tuple("다요는은을를의이가에와과도로만")
+GLOSSARY_MAX_TERMS = 15
+
+
+def deck_glossary(texts) -> str:
+    """Terms that recur across slides (product names, jargon), most frequent first.
+
+    The vision model sometimes misreads such words on an image-only slide (e.g. a
+    brand-new term read as an ordinary word); the list gives it the deck's own spelling.
+    """
+    seen = {}
+    for st in texts:
+        for term in set(_TERM_RE.findall("\n".join([st.title or "", st.text or "", st.notes or ""]))):
+            if term[0] > "\u3130" and term.endswith(_NOT_TERM_END):
+                continue
+            seen[term] = seen.get(term, 0) + 1
+    ranked = sorted((t for t, n in seen.items() if n >= 2), key=lambda t: (-seen[t], -len(t), t))
+    return ", ".join(ranked[:GLOSSARY_MAX_TERMS])
+
+
 def build_prompt(slide: SlideText, prev_title: str, next_title: str) -> str:
     parts = [_RULES, ""]
     parts.append("앞 슬라이드 제목: " + (prev_title or "(없음)"))
     parts.append("다음 슬라이드 제목: " + (next_title or "(없음)"))
     parts.append("현재 슬라이드 제목: " + (slide.title or "(없음)"))
+    if slide.glossary:
+        parts += ["", "[이 덱의 용어]", slide.glossary]
     if slide.notes:
         parts += ["", "[강사 노트]", slide.notes]
     if slide.text:

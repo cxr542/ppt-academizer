@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from core.lecture.jobs import Job, JobStore
-from core.lecture.script_writer import OllamaClient, write_script
+from core.lecture.script_writer import OllamaClient, deck_glossary, write_script
 from core.lecture.slides import SlideText, extract_slide_texts, render_slide_pngs
 from core.lecture.speech_text import load_pronunciation, plain_speech_text, to_speech_text
 from core.lecture.tts_client import HttpSynthesizer, Synthesizer
@@ -83,6 +83,9 @@ def prepare_job(store: JobStore, job_id: str, deps: LectureDeps) -> None:
             return
         slides = []
         total = len(texts)
+        terms = deck_glossary(texts)
+        for st in texts:
+            st.glossary = terms
         try:
             for i, (png, st) in enumerate(zip(pngs, texts)):
                 prev_t = texts[i - 1].title if i > 0 else ""
