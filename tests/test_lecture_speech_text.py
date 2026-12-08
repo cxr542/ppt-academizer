@@ -147,6 +147,6 @@ def test_pronunciation_reads_cilium_ebpf_hubble_l7_but_not_longer_words():
 
     entries = load_pronunciation(DEFAULT_PRONUNCIATION)
     out = to_speech_text("Cilium은 eBPF로 Hubble을 통해 L7 트래픽을 봅니다", entries)
-    assert out == "실리움은 이비피에프로 허블을 통해 엘칠 트래픽을 봅니다"
+    assert out == "실리움은 이비피에프로 허블을 통해 엘 세븐 트래픽을 봅니다"
     for keep in ("Hubbles", "Ciliums"):
         assert keep in to_speech_text(keep, entries)
