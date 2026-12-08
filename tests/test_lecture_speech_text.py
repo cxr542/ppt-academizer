@@ -140,3 +140,13 @@ def test_read_numbers_reads_dotted_dates_but_not_versions_or_ips():
     assert read_numbers("v1.9.2 버전") == "v1.9.2 버전"
     assert read_numbers("192.168.0.1") == "192.168.0.1"
     assert read_numbers("2026. 13. 40") == "2026. 13. 40"
+
+
+def test_pronunciation_reads_cilium_ebpf_hubble_l7_but_not_longer_words():
+    from core.lecture.speech_text import DEFAULT_PRONUNCIATION, load_pronunciation, to_speech_text
+
+    entries = load_pronunciation(DEFAULT_PRONUNCIATION)
+    out = to_speech_text("Cilium은 eBPF로 Hubble을 통해 L7 트래픽을 봅니다", entries)
+    assert out == "실리움은 이비피에프로 허블을 통해 엘 세븐 트래픽을 봅니다"
+    for keep in ("Hubbles", "Ciliums"):
+        assert keep in to_speech_text(keep, entries)

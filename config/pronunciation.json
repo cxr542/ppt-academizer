@@ -55,5 +55,9 @@
   {"from": "Load Balancer", "to": "로드 밸런서"},
   {"from": "Load Balancers", "to": "로드 밸런서"},
   {"from": "O/X", "to": "오 엑스"},
-  {"from": "MS", "to": "마이크로소프트"}
+  {"from": "MS", "to": "마이크로소프트"},
+  {"from": "Cilium", "to": "실리움"},
+  {"from": "eBPF", "to": "이비피에프"},
+  {"from": "Hubble", "to": "허블"},
+  {"from": "L7", "to": "엘 세븐"}
 ]
